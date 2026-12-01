@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>TradingBlockChain</title>
+  <link rel="stylesheet" href="/app.css"/>
+  <link rel="stylesheet" href="/svp.css"/>
+  <style>
+    #eos-svp-mount { position: relative; z-index: 4000; overflow: visible; margin: 0.75rem 0; }
+    .demo-entry {
+      margin: 0.75rem 0 1rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid #2a4a6a;
+      border-radius: 8px;
+      background: rgba(26, 45, 70, 0.55);
+    }
+    .demo-entry a { color: #7eb8ff; margin-right: 0.85rem; text-decoration: none; }
+    .demo-entry a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">TradingBlockChain</div>
+  <p class="tag">金融交易撮合 × Hash Chain 帳本 × 風控 Demo · :8099</p>
+
+  <div id="eos-svp-mount"></div>
+  <section class="demo-entry" data-eos-demo-entry="true">
+    <strong>Demo 入口</strong>
+    <div style="margin-top:.45rem;padding:.4rem .55rem;border:1px solid #2a4a6a;border-radius:.35rem;background:#0e1622">
+      <a href="/docs/glossary.html" data-testid="nav-glossary" style="color:#9dffc0;font-weight:800;text-decoration:none">名詞小辭典</a>
+      <span style="color:var(--muted);margin-left:.5rem;font-size:.85rem">← 連結列最前</span>
+    </div>
+    <div style="margin-top:.55rem">
+      <a href="/">首頁</a>
+      <a href="/manual/" data-testid="nav-manual">操作手冊</a>
+      <a href="/test/runner.html" data-testid="nav-runner">UI Smoke Runner</a>
+      <a href="/swagger-ui.html">Swagger</a>
+      <a href="/actuator/health">Health</a>
+      <a href="/h2-console">H2</a>
+      <a href="/blueprint/">系統運作藍圖</a>
+      <a href="/docs/architecture.html">架構</a>
+      <a href="/docs/codeGraphic.html">codeGraphic</a>
+      <a href="/docs/portals/test-reports.html">測試報告</a>
+    </div>
+  </section>
+</header>
+
+<main>
+  <section class="panel progress-panel" id="progress-panel" data-testid="progress-panel">
+    <h2>專案進度總覽</h2>
+    <p class="hint">開啟本頁即可對照：Demo 已齊項目 vs 尚未完成（部署／擴充）。</p>
+    <div class="progress-grid">
+      <div class="progress-col">
+        <h3 class="progress-h done">已完成（Demo）</h3>
+        <ul class="progress-list">
+          <li><span class="badge ok">DONE</span> 開戶／入金／錢包凍結</li>
+          <li><span class="badge ok">DONE</span> 限價撮合（價格＋時間、部分成交、取消）</li>
+          <li><span class="badge ok">DONE</span> 雙式記帳＋SHA-256 Hash Chain 驗證</li>
+          <li><span class="badge ok">DONE</span> 風控、冪等、Audit</li>
+          <li><span class="badge ok">DONE</span> JWT 登入＋BOLA 帳戶歸屬</li>
+          <li><span class="badge ok">DONE</span> Outbox Relay（日誌 Publisher）</li>
+          <li><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測</li>
+        </ul>
+      </div>
+      <div class="progress-col">
+        <h3 class="progress-h todo">尚未完成（部署／擴充）</h3>
+        <ul class="progress-list">
+          <li><span class="badge todo">TODO</span> <strong>Docker 真跑一輪</strong>：<code>docker compose up -d</code> 後 <code>bootRun --args='--spring.profiles.active=docker'</code>（Postgres :5433／Redis :6380）</li>
+          <li><span class="badge todo">TODO</span> <strong>真 Kafka</strong>：Outbox 目前是 LoggingPublisher，尚未接 broker／Consumer Group</li>
+          <li><span class="badge todo">TODO</span> <strong>GitHub Actions CI</strong>：GHA 預設關閉，未強制流水線</li>
+          <li><span class="badge todo">TODO</span> <strong>Git 上船</strong>：commit／push 至 <code>johnGitHub24</code> 遠端（需你下令才做）</li>
+          <li><span class="badge todo">TODO</span> <strong>前台強制 JWT</strong>：UI 仍以 HTTP Basic 為主；Bearer 已支援但未改成唯一登入流</li>
+          <li><span class="badge todo">TODO</span> <strong>公鏈／共識</strong>：教學 Hash Chain only（規格刻意不做）</li>
+        </ul>
+      </div>
+    </div>
+    <p class="progress-foot">一句話：<strong>Demo 可展示</strong>；缺的是部署級環境與真訊息佇列／CI／上船。</p>
+  </section>
+
+  <section class="panel" id="auth-panel">
+    <h2>1. 開戶 / 認證</h2>
+    <div class="row">
+      <label>Username <input id="username" value="alice"/></label>
+      <label>Password <input id="password" type="password" value="secret12"/></label>
+      <button data-trace="action:createAccount" data-testid="btn-create" id="btn-create" type="button">建立帳戶</button>
+    </div>
+    <p class="hint">寫入 API 使用 HTTP Basic（開戶後用同一帳密）。</p>
+    <pre id="account-out" class="out"></pre>
+  </section>
+
+  <section class="panel">
+    <h2>2. 入金</h2>
+    <div class="row">
+      <label>AccountId <input id="accountId" type="number"/></label>
+      <label>Asset
+        <select id="asset"><option>USDT</option><option>BTC</option></select>
+      </label>
+      <label>Amount <input id="amount" value="100000"/></label>
+      <button data-trace="action:deposit" data-testid="btn-deposit" id="btn-deposit" type="button">入金</button>
+    </div>
+    <pre id="wallet-out" class="out"></pre>
+  </section>
+
+  <section class="panel">
+    <h2>3. 下單 / 取消</h2>
+    <div class="row">
+      <label>Side
+        <select id="side"><option>BUY</option><option>SELL</option></select>
+      </label>
+      <label>Price <input id="price" value="50000"/></label>
+      <label>Qty <input id="qty" value="0.1"/></label>
+      <button data-trace="action:placeOrder" data-testid="btn-order" id="btn-order" type="button">下單 BTC-USDT</button>
+      <label>OrderId <input id="cancelId" type="number"/></label>
+      <button data-trace="action:cancelOrder" data-testid="btn-cancel" id="btn-cancel" type="button">取消</button>
+    </div>
+    <pre id="order-out" class="out"></pre>
+  </section>
+
+  <section class="panel">
+    <h2>4. 市場 / 帳本 / 鏈驗證</h2>
+    <div class="row">
+      <button data-trace="action:orderBook" data-testid="btn-book" id="btn-book" type="button">訂單簿</button>
+      <button data-trace="action:trades" data-testid="btn-trades" id="btn-trades" type="button">成交</button>
+      <button data-trace="action:ledger" data-testid="btn-ledger" id="btn-ledger" type="button">帳本</button>
+      <button data-trace="action:verify" data-testid="btn-verify" id="btn-verify" type="button">驗證區塊鏈</button>
+    </div>
+    <pre id="market-out" class="out"></pre>
+  </section>
+</main>
+
+<div id="trace-tip" data-testid="trace-tip" hidden></div>
+<script src="/service-verification-panel.js"></script>
+<script src="/app.js"></script>
+<script src="/chain-trace.js"></script>
+</body>
+</html>

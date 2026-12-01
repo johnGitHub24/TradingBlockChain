@@ -1,0 +1,97 @@
+{
+  "_doc": "TradingBlockChain hover 呼叫鏈；entries/methods 字典 + traces[key].{entry,zh,chain}",
+  "entries": {
+    "POST /api/accounts": "前台「建立帳戶」：註冊使用者並開交易帳戶",
+    "POST /api/wallets/deposit": "前台「入金」：模擬資金入帳並上鏈",
+    "POST /api/orders": "前台「下單」：風控凍結後掛單並撮合",
+    "DELETE /api/orders/{id}": "前台「取消」：取消委託並解凍剩餘",
+    "GET /api/orderbook/{symbol}": "前台「訂單簿」：聚合未成交買賣價量",
+    "GET /api/trades/{symbol}": "前台「成交」：查詢成交紀錄",
+    "GET /api/ledger/{accountId}": "前台「帳本」：雙式記帳分錄",
+    "GET /api/blockchain/verify": "前台「驗證區塊鏈」：重算 Hash Chain"
+  },
+  "methods": {
+    "com.trading.blockchain.controller.AccountController#create": "接收開戶請求並回傳帳戶",
+    "com.trading.blockchain.service.AccountService#create": "建立 User／Account／初始錢包並寫開戶區塊",
+    "com.trading.blockchain.controller.WalletController#deposit": "入金 API；支援冪等鍵回放",
+    "com.trading.blockchain.service.DepositService#deposit": "更新餘額、雙式記帳、稽核",
+    "com.trading.blockchain.controller.OrderController#place": "下單 API；冪等",
+    "com.trading.blockchain.service.OrderService#place": "風控凍結、落單、觸發撮合",
+    "com.trading.blockchain.matching.MatchingEngine#match": "價格時間優先撮合與結算",
+    "com.trading.blockchain.controller.OrderController#cancel": "取消委託 API",
+    "com.trading.blockchain.service.OrderService#cancel": "解凍剩餘並標記 CANCELLED",
+    "com.trading.blockchain.controller.MarketController#orderBook": "回傳買賣盤快照",
+    "com.trading.blockchain.service.OrderService#orderBook": "聚合 OPEN／部分成交委託",
+    "com.trading.blockchain.controller.MarketController#trades": "回傳成交列表",
+    "com.trading.blockchain.controller.LedgerController#list": "回傳帳戶分錄",
+    "com.trading.blockchain.service.DoubleEntryLedgerService#listByAccount": "依帳戶查帳本",
+    "com.trading.blockchain.controller.BlockchainController#verify": "鏈完整性 API",
+    "com.trading.blockchain.service.BlockchainLedgerService#verify": "逐塊重算 hash 與 previous 連結"
+  },
+  "traces": {
+    "action:createAccount": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/accounts" },
+      "zh": "開戶並初始化 USDT／BTC 錢包",
+      "chain": [
+        "com.trading.blockchain.controller.AccountController#create",
+        "com.trading.blockchain.service.AccountService#create"
+      ]
+    },
+    "action:deposit": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/wallets/deposit" },
+      "zh": "入金更新錢包與 Hash Chain",
+      "chain": [
+        "com.trading.blockchain.controller.WalletController#deposit",
+        "com.trading.blockchain.service.DepositService#deposit"
+      ]
+    },
+    "action:placeOrder": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/orders" },
+      "zh": "風控→凍結→撮合→帳本上鏈",
+      "chain": [
+        "com.trading.blockchain.controller.OrderController#place",
+        "com.trading.blockchain.service.OrderService#place",
+        "com.trading.blockchain.matching.MatchingEngine#match"
+      ]
+    },
+    "action:cancelOrder": {
+      "entry": { "kind": "HTTP", "method": "DELETE", "path": "/api/orders/{id}" },
+      "zh": "取消並解凍未成交部位",
+      "chain": [
+        "com.trading.blockchain.controller.OrderController#cancel",
+        "com.trading.blockchain.service.OrderService#cancel"
+      ]
+    },
+    "action:orderBook": {
+      "entry": { "kind": "HTTP", "method": "GET", "path": "/api/orderbook/{symbol}" },
+      "zh": "查詢訂單簿",
+      "chain": [
+        "com.trading.blockchain.controller.MarketController#orderBook",
+        "com.trading.blockchain.service.OrderService#orderBook"
+      ]
+    },
+    "action:trades": {
+      "entry": { "kind": "HTTP", "method": "GET", "path": "/api/trades/{symbol}" },
+      "zh": "查詢成交",
+      "chain": [
+        "com.trading.blockchain.controller.MarketController#trades"
+      ]
+    },
+    "action:ledger": {
+      "entry": { "kind": "HTTP", "method": "GET", "path": "/api/ledger/{accountId}" },
+      "zh": "查詢雙式帳本",
+      "chain": [
+        "com.trading.blockchain.controller.LedgerController#list",
+        "com.trading.blockchain.service.DoubleEntryLedgerService#listByAccount"
+      ]
+    },
+    "action:verify": {
+      "entry": { "kind": "HTTP", "method": "GET", "path": "/api/blockchain/verify" },
+      "zh": "驗證 Hash Chain 未被竄改",
+      "chain": [
+        "com.trading.blockchain.controller.BlockchainController#verify",
+        "com.trading.blockchain.service.BlockchainLedgerService#verify"
+      ]
+    }
+  }
+}

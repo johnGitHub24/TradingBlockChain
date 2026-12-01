@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>TradingBlockChain 操作手冊</title>
+<style>
+:root{--bg:#0f1720;--card:#16212d;--line:#26384a;--fg:#e6edf3;--muted:#8b9cb3;--acc:#4da3ff;--red:#ff3b30}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 "Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px}a{color:var(--acc)}code{background:#0b1218;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.muted{color:var(--muted)}nav.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 20px}
+table.acc{border-collapse:collapse;width:100%;margin:8px 0 20px}table.acc td,table.acc th{border:1px solid var(--line);padding:6px 10px;text-align:left}
+#overview{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:20px 0}
+.ov-chapter{border:1px dashed var(--line);border-radius:10px;padding:10px}.ov-ch-title{font-weight:700;margin-bottom:8px}
+.ov-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ov-arrow,.ov-down{color:var(--acc);font-weight:700}
+.ov-node{display:flex;flex-direction:column;width:170px;background:#0b1218;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--fg);font-size:13px}
+.ov-node img{width:100%;height:96px;object-fit:cover;object-position:top}.ov-node span{padding:4px 8px}
+.chapter>h2{border-left:5px solid var(--acc);padding-left:10px;margin-top:40px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:18px 0}
+.step .no{background:var(--acc);color:#04111f;border-radius:6px;padding:0 8px;margin-right:8px}
+.shot img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:860px){.cols{grid-template-columns:1fr}}
+ol.callouts{list-style:none;padding:0}ol.callouts li{margin:6px 0;display:flex;gap:8px}
+.num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-weight:700;text-align:center;line-height:24px}
+.case{display:inline-block;background:#0b1218;border:1px solid var(--line);border-radius:999px;padding:0 10px;font-size:12px}
+footer{color:var(--muted);border-top:1px solid var(--line);margin-top:40px;padding-top:12px}
+</style></head><body><div class="wrap">
+<header><h1>TradingBlockChain 操作手冊</h1><p class="muted">開戶／入金／撮合／Hash Chain 驗證（自動截圖）</p>
+<p class="muted">2026/12/1 14:22:01 · <code>http://localhost:8099</code> · <code>docs/run-manual.ps1</code></p></header>
+<h2>前置條件</h2><table class="acc"><tr><th>項目</th><th>值</th><th>說明</th></tr><tr><td>網址</td><td><code>http://localhost:8099/</code></td><td>Gradle bootRun（勿對 *Application 綠箭頭）</td></tr><tr><td>認證</td><td><code>HTTP Basic</code></td><td>開戶後用同一帳密呼叫寫入 API</td></tr><tr><td>驗證</td><td><code>check.ps1 + run-release-gate.ps1</code></td><td>手冊本身不進 check</td></tr></table>
+<section id="overview"><h2>導覽圖</h2><p class="muted">點縮圖跳步驟。</p><div class="ov-chapter"><div class="ov-ch-title">1. 開始：Demo 入口</div><div class="ov-steps"><a class="ov-node" href="#step-overview"><img src="shots/01-overview.png" alt=""><span><b>1.1</b> 首頁全貌：Demo 入口與交易面板</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">2. 開戶、入金與下單</div><div class="ov-steps"><a class="ov-node" href="#step-create"><img src="shots/02-create.png" alt=""><span><b>2.1</b> 建立帳戶</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-deposit"><img src="shots/03-deposit.png" alt=""><span><b>2.2</b> 模擬入金 USDT</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-order"><img src="shots/04-order.png" alt=""><span><b>2.3</b> 掛買單（可能待撮合）</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">3. 帳本與鏈驗證</div><div class="ov-steps"><a class="ov-node" href="#step-verify"><img src="shots/05-verify.png" alt=""><span><b>3.1</b> 驗證 Hash Chain</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">4. Hover 呼叫鏈</div><div class="ov-steps"><a class="ov-node" href="#step-hover"><img src="shots/06-hover.png" alt=""><span><b>4.1</b> Hover：下單呼叫鏈</span></a></div></div></section>
+<nav class="toc"><h2>目錄</h2><ol><li><a href="#ch-start">1. 開始：Demo 入口</a><ol><li><a href="#step-overview">1.1 首頁全貌：Demo 入口與交易面板</a></li></ol></li><li><a href="#ch-trade">2. 開戶、入金與下單</a><ol><li><a href="#step-create">2.1 建立帳戶</a></li><li><a href="#step-deposit">2.2 模擬入金 USDT</a></li><li><a href="#step-order">2.3 掛買單（可能待撮合）</a></li></ol></li><li><a href="#ch-chain">3. 帳本與鏈驗證</a><ol><li><a href="#step-verify">3.1 驗證 Hash Chain</a></li></ol></li><li><a href="#ch-trace">4. Hover 呼叫鏈</a><ol><li><a href="#step-hover">4.1 Hover：下單呼叫鏈</a></li></ol></li></ol></nav>
+<section class="chapter" id="ch-start"><h2>1. 開始：Demo 入口</h2><article class="step" id="step-overview">
+  <h3><span class="no">1.1</span>首頁全貌：Demo 入口與交易面板</h3>
+  <p class="purpose">一頁看懂入口與撮合／帳本 Demo 操作區。</p>
+  <a class="shot" href="shots/01-overview.png" target="_blank"><img src="shots/01-overview.png" alt="首頁全貌：Demo 入口與交易面板" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>Demo 入口：名詞小辭典／手冊／Runner／藍圖</li><li><span class="num">2</span>操作手冊（本截圖教學）</li><li><span class="num">3</span>系統檢測 Panel</li><li><span class="num">4</span>建立帳戶</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>開啟 http://localhost:8099/</li><li>確認 health UP</li></ol><h4>預期結果</h4><p>首頁載入；Demo 入口與四個面板可見。</p>
+  <h4>API／案例</h4><p><code>GET /actuator/health</code></p><p><span class="case">DASH-001</span></p></div></div></article></section>
+<section class="chapter" id="ch-trade"><h2>2. 開戶、入金與下單</h2><article class="step" id="step-create">
+  <h3><span class="no">2.1</span>建立帳戶</h3>
+  <p class="purpose">註冊使用者並開交易帳戶，初始化 USDT／BTC 錢包。</p>
+  <a class="shot" href="shots/02-create.png" target="_blank"><img src="shots/02-create.png" alt="建立帳戶" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>建立帳戶 → POST /api/accounts</li><li><span class="num">2</span>回應含 accountId／username</li><li><span class="num">3</span>AccountId 自動填入後續表單</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>填 Username／Password</li><li>按「建立帳戶」</li><li>確認 accountId</li></ol><h4>預期結果</h4><p>accountId=3</p>
+  <h4>API／案例</h4><p><code>POST /api/accounts → 201</code></p><p><span class="case">ACCOUNT-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:createAccount</code></summary>
+      <p>開戶並初始化 USDT／BTC 錢包</p>
+      <p class="muted">POST /api/accounts — 前台「建立帳戶」：註冊使用者並開交易帳戶</p>
+      <ol><li><code>AccountController.create</code> <span class="muted">接收開戶請求並回傳帳戶</span></li><li><code>AccountService.create</code> <span class="muted">建立 User／Account／初始錢包並寫開戶區塊</span></li></ol>
+    </details></article>
+<article class="step" id="step-deposit">
+  <h3><span class="no">2.2</span>模擬入金 USDT</h3>
+  <p class="purpose">入金更新錢包、雙式記帳並追加 Hash Chain 區塊。</p>
+  <a class="shot" href="shots/03-deposit.png" target="_blank"><img src="shots/03-deposit.png" alt="模擬入金 USDT" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>入金（Basic + Idempotency-Key）</li><li><span class="num">2</span>餘額／凍結／可用</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>Asset 選 USDT</li><li>Amount 100000</li><li>按入金</li></ol><h4>預期結果</h4><p>available=100000</p>
+  <h4>API／案例</h4><p><code>POST /api/wallets/deposit</code></p><p><span class="case">WALLET-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:deposit</code></summary>
+      <p>入金更新錢包與 Hash Chain</p>
+      <p class="muted">POST /api/wallets/deposit — 前台「入金」：模擬資金入帳並上鏈</p>
+      <ol><li><code>WalletController.deposit</code> <span class="muted">入金 API；支援冪等鍵回放</span></li><li><code>DepositService.deposit</code> <span class="muted">更新餘額、雙式記帳、稽核</span></li></ol>
+    </details></article>
+<article class="step" id="step-order">
+  <h3><span class="no">2.3</span>掛買單（可能待撮合）</h3>
+  <p class="purpose">風控凍結 quote 後掛單；有對手則價格－時間優先撮合。</p>
+  <a class="shot" href="shots/04-order.png" target="_blank"><img src="shots/04-order.png" alt="掛買單（可能待撮合）" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>下單 BTC-USDT</li><li><span class="num">2</span>委託狀態 OPEN／FILLED…</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>Side=BUY</li><li>Price／Qty 確認</li><li>按下單</li></ol><h4>預期結果</h4><p>orderId=3 status=OPEN</p>
+  <h4>API／案例</h4><p><code>POST /api/orders</code></p><p><span class="case">ORDER-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:placeOrder</code></summary>
+      <p>風控→凍結→撮合→帳本上鏈</p>
+      <p class="muted">POST /api/orders — 前台「下單」：風控凍結後掛單並撮合</p>
+      <ol><li><code>OrderController.place</code> <span class="muted">下單 API；冪等</span></li><li><code>OrderService.place</code> <span class="muted">風控凍結、落單、觸發撮合</span></li><li><code>MatchingEngine.match</code> <span class="muted">價格時間優先撮合與結算</span></li></ol>
+    </details></article></section>
+<section class="chapter" id="ch-chain"><h2>3. 帳本與鏈驗證</h2><article class="step" id="step-verify">
+  <h3><span class="no">3.1</span>驗證 Hash Chain</h3>
+  <p class="purpose">重算每塊 SHA-256 與 previousHash 連結，證明紀錄未被竄改。</p>
+  <a class="shot" href="shots/05-verify.png" target="_blank"><img src="shots/05-verify.png" alt="驗證 Hash Chain" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>驗證區塊鏈</li><li><span class="num">2</span>valid／blockCount／message</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>按「驗證區塊鏈」</li><li>確認 valid=true</li></ol><h4>預期結果</h4><p>valid=true blocks=9</p>
+  <h4>API／案例</h4><p><code>GET /api/blockchain/verify</code></p><p><span class="case">CHAIN-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:verify</code></summary>
+      <p>驗證 Hash Chain 未被竄改</p>
+      <p class="muted">GET /api/blockchain/verify — 前台「驗證區塊鏈」：重算 Hash Chain</p>
+      <ol><li><code>BlockchainController.verify</code> <span class="muted">鏈完整性 API</span></li><li><code>BlockchainLedgerService.verify</code> <span class="muted">逐塊重算 hash 與 previous 連結</span></li></ol>
+    </details></article></section>
+<section class="chapter" id="ch-trace"><h2>4. Hover 呼叫鏈</h2><article class="step" id="step-hover">
+  <h3><span class="no">4.1</span>Hover：下單呼叫鏈</h3>
+  <p class="purpose">前端即可查程式進入點，不必翻原始碼。</p>
+  <a class="shot" href="shots/06-hover.png" target="_blank"><img src="shots/06-hover.png" alt="Hover：下單呼叫鏈" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>滑過下單鈕</li><li><span class="num">2</span>tip：入口＋Controller→Service→Matching</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>滑鼠停在「下單」</li><li>讀 tip 分層與中文</li></ol><h4>預期結果</h4><p>tip 可見且含程式進入點。</p>
+  <h4>API／案例</h4><p><code>—（前端 code-trace.json）</code></p><p><span class="case">TRACE-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:placeOrder</code></summary>
+      <p>風控→凍結→撮合→帳本上鏈</p>
+      <p class="muted">POST /api/orders — 前台「下單」：風控凍結後掛單並撮合</p>
+      <ol><li><code>OrderController.place</code> <span class="muted">下單 API；冪等</span></li><li><code>OrderService.place</code> <span class="muted">風控凍結、落單、觸發撮合</span></li><li><code>MatchingEngine.match</code> <span class="muted">價格時間優先撮合與結算</span></li></ol>
+    </details></article></section>
+<footer><p>重產：服務 UP 後執行 <code>.\docs\run-manual.ps1</code>。劇本 <code>docs/manual/flows.mjs</code>。</p></footer>
+</div></body></html>

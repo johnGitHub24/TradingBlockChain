@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8"/>
+  <title>TradingBlockChain CodeGraphic</title>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: true, theme: "dark" });
+  </script>
+  <style>
+    body { font-family: "Noto Sans TC", sans-serif; margin: 1.5rem; background: #0f1419; color: #e7ecf3; }
+    h1 { font-size: 1.4rem; }
+    .tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0; }
+    .tabs button { padding: .4rem .8rem; cursor: pointer; }
+    section { display: none; }
+    section.active { display: block; }
+    .blurb { line-height: 1.5; }
+    .note { color: #9aa7b8; font-size: .9rem; }
+    .mermaid { background: #1a2332; padding: 1rem; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<h1>TradingBlockChain — 架構圖（非權威）</h1>
+<p>權威：docs/architecture.md</p>
+<div class="tabs">
+  <button type="button" data-tab="t1">下單撮合</button>
+  <button type="button" data-tab="t2">凍結結算</button>
+  <button type="button" data-tab="t3">Hash Chain</button>
+  <button type="button" data-tab="t4">模組邊界</button>
+</div>
+
+<section id="t1" class="active">
+  <h2>下單撮合</h2>
+  <ul class="blurb">
+    <li>入口：POST /api/orders</li>
+    <li>風控通過後凍結資產並落單</li>
+    <li>MatchingEngine 依價格－時間優先吃對手盤</li>
+    <li>支援部分成交；剩餘留在訂單簿</li>
+  </ul>
+  <div class="mermaid">
+flowchart LR
+  UI[Demo UI] --> OC[OrderController]
+  OC --> OS[OrderService]
+  OS --> RISK[RiskService]
+  OS --> ME[MatchingEngine]
+  ME --> TR[(trades)]
+  </div>
+  <p class="note">成交價採簿上 resting 價格。</p>
+</section>
+
+<section id="t2">
+  <h2>凍結結算</h2>
+  <ul class="blurb">
+    <li>買單凍結 USDT；賣單凍結 BTC</li>
+    <li>成交消耗凍結並轉入對手資產</li>
+    <li>取消解凍未成交部位</li>
+    <li>買價優於成交價時解凍差額</li>
+  </ul>
+  <div class="mermaid">
+flowchart TD
+  F[freeze] --> M[match]
+  M --> C[consumeFrozen + credit]
+  M --> U[unfreeze price improvement]
+  X[cancel] --> UF[unfreeze remaining]
+  </div>
+  <p class="note">錢包使用樂觀鎖避免超賣。</p>
+</section>
+
+<section id="t3">
+  <h2>Hash Chain</h2>
+  <ul class="blurb">
+    <li>每筆過帳／開戶／下單追加區塊</li>
+    <li>currentHash = SHA-256(index+prev+data+ts)</li>
+    <li>verify 重算整鏈</li>
+    <li>教學鏈，非公鏈共識</li>
+  </ul>
+  <div class="mermaid">
+flowchart LR
+  B1[Block1] --> B2[Block2] --> B3[Block3]
+  V[verify] --> B1
+  V --> B2
+  V --> B3
+  </div>
+  <p class="note">竄改任一塊會使後續驗證失敗。</p>
+</section>
+
+<section id="t4">
+  <h2>模組邊界</h2>
+  <ul class="blurb">
+    <li>Controller 不直呼 Repository</li>
+    <li>Service 掌握 @Transactional</li>
+    <li>DTO 用 record；Entity 用 Lombok class</li>
+    <li>V1 無 Redis／Kafka</li>
+  </ul>
+  <div class="mermaid">
+flowchart TB
+  C[controller] --> S[service]
+  S --> R[repository]
+  S --> M[matching]
+  S --> B[blockchain]
+  </div>
+  <p class="note">對齊 EngineeringOS 分層。</p>
+</section>
+
+<script>
+  document.querySelectorAll('.tabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>

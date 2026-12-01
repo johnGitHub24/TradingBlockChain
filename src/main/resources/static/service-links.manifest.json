@@ -1,0 +1,84 @@
+{
+  "project": "TradingBlockChain",
+  "note": "SSOT: trim per knowledge/service-verification-panel.md catalogue — only items this project actually ships; omit empty groups; do NOT use optional as placeholder",
+  "groups": [
+    {
+      "title": "本機 API",
+      "items": [
+        {
+          "label": "Health",
+          "url": "http://localhost:8099/actuator/health",
+          "probe": true
+        },
+        {
+          "label": "Swagger UI",
+          "url": "http://localhost:8099/swagger-ui.html",
+          "probe": true
+        },
+        {
+          "label": "OpenAPI JSON",
+          "url": "http://localhost:8099/v3/api-docs",
+          "probe": false
+        }
+      ]
+    },
+    {
+      "title": "同埠 Demo / L1",
+      "items": [
+        {
+          "label": "首頁 Demo",
+          "url": "http://localhost:8099/",
+          "probe": true
+        },
+        {
+          "label": "系統運作藍圖",
+          "url": "http://localhost:8099/blueprint/",
+          "probe": true
+        },
+        {
+          "label": "L1 UI Smoke Runner",
+          "url": "http://localhost:8099/test/runner.html",
+          "probe": true,
+          "hint": "ORDER-001／CHAIN-001／ACCOUNT"
+        },
+        {
+          "label": "服務驗證總表",
+          "url": "http://localhost:8099/docs/portals/service-links.html",
+          "probe": true
+        }
+      ]
+    },
+    {
+      "title": "學習文件",
+      "items": [
+        {
+          "label": "codeGraphic",
+          "url": "http://localhost:8099/docs/codeGraphic.html",
+          "probe": true
+        },
+        {
+          "label": "Javadoc",
+          "url": "http://localhost:8099/docs/javadoc/index.html",
+          "probe": true
+        }
+      ]
+    },
+    {
+      "title": "測試報告",
+      "items": [
+        {
+          "label": "單元測試",
+          "url": "http://localhost:8099/docs/portals/test-reports.html#unit",
+          "probe": true
+        },
+        {
+          "label": "整合測試",
+          "url": "http://localhost:8099/docs/portals/test-reports.html#integration",
+          "probe": true
+        }
+      ]
+    }
+  ]
+}
+
+

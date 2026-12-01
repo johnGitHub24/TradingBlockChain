@@ -1,0 +1,149 @@
+:root {
+  --bg: #0f1419;
+  --panel: #1a2332;
+  --text: #e7ecf3;
+  --muted: #9aa7b8;
+  --accent: #3d9cfd;
+  --ok: #3ecf8e;
+  --line: #2a3648;
+  --font: "Segoe UI", "Noto Sans TC", sans-serif;
+  --mono: "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: radial-gradient(1200px 600px at 10% -10%, #1b2a44, var(--bg));
+  color: var(--text);
+  min-height: 100vh;
+}
+.top {
+  padding: 1.25rem 1.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.tag { color: var(--muted); margin: 0.35rem 0 0.75rem; }
+.demo-links { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.demo-links a {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 0.92rem;
+}
+main { padding: 1rem 1.5rem 2rem; display: grid; gap: 1rem; }
+.panel {
+  background: color-mix(in srgb, var(--panel) 92%, black);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+}
+.panel h2 { margin: 0 0 0.75rem; font-size: 1.05rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; }
+label { display: grid; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
+input, select, button {
+  font: inherit;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #0c121a;
+  color: var(--text);
+}
+button {
+  background: linear-gradient(180deg, #2f7ad1, #1f5fa8);
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:hover { filter: brightness(1.08); }
+.hint { color: var(--muted); font-size: 0.85rem; }
+.progress-panel {
+  border-color: #3a5a3a;
+  background: linear-gradient(165deg, rgba(30, 48, 36, 0.65), color-mix(in srgb, var(--panel) 92%, black));
+}
+.progress-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+@media (max-width: 860px) {
+  .progress-grid { grid-template-columns: 1fr; }
+}
+.progress-h {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+.progress-h.done { color: var(--ok); }
+.progress-h.todo { color: #e6b84d; }
+.progress-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.progress-list code {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  background: #0a0f16;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.badge {
+  display: inline-block;
+  min-width: 3.2rem;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 4px;
+  padding: 0.12rem 0.35rem;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+.badge.ok {
+  background: rgba(62, 207, 142, 0.18);
+  color: var(--ok);
+  border: 1px solid rgba(62, 207, 142, 0.45);
+}
+.badge.todo {
+  background: rgba(230, 184, 77, 0.16);
+  color: #e6b84d;
+  border: 1px solid rgba(230, 184, 77, 0.45);
+}
+.progress-foot {
+  margin: 0.9rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.out {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  background: #0a0f16;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  min-height: 3rem;
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ok);
+}
+#trace-tip {
+  position: fixed;
+  z-index: 5000;
+  max-width: 420px;
+  max-height: 50vh;
+  overflow-y: auto;
+  background: #111827;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.75rem;
+  font-size: 0.8rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}

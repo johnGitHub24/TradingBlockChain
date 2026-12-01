@@ -1,0 +1,42 @@
+# TradingBlockChain 測試設計
+
+## 閘門
+
+| 層 | 入口 | 說明 |
+|----|------|------|
+| Unit + Integration | `.\scripts\check.ps1` | `test` 排除 `integration`；`integrationTest` 含 tag |
+| Runtime Smoke | `docs/run-*.ps1` | 真開埠；見公版 `testing.md` Demo-ready |
+
+## Case 一覽（單元 ↔ 整合成對）
+
+| Case ID | 單元 | 整合 | 行為 |
+|---------|------|------|------|
+| ACCOUNT-001 | （開戶走整合） | `TradingFlowIntegrationTest#createAccount` | 建立帳戶 |
+| WALLET-001 | `WalletTest` | deposit 於 ORDER-001／002 | 凍結／入金 |
+| ORDER-001 | — | `matchAndVerifyChain` | 買賣撮合＋鏈驗證 |
+| ORDER-002 | — | `cancelAndIdempotency` | 取消＋冪等回放 |
+| MATCH-001 | `PriceTimePriorityTest` | ORDER-001 | 價格時間優先 |
+| RISK-001 | `RiskServiceTest` | ORDER-001 餘額不足路徑可擴 | 名目／餘額 |
+| CHAIN-001 | `BlockHashCalculatorTest` | ORDER-001 verify | Hash／竄改可偵 |
+| TRACE-001 | `CodeTraceMapTest` | — | code-trace 對齊 |
+| AUTH-001 | — | `AuthBolaIntegrationTest#loginJwt` | JWT 登入 |
+| AUTH-002 | — | `AuthBolaIntegrationTest#bolaRejectsForeignDeposit` | BOLA 403 |
+| OUTBOX-001 | `OutboxRelayTest` | （成交／入金整合路徑寫入 outbox） | Outbox Relay |
+
+## Runtime Smoke（真開埠）
+
+| 步驟 | 指令 | 通過訊號 |
+|------|------|----------|
+| L0 | `.\docs\run-l0-smoke.ps1` | `ALL_L0_SMOKE_OK`（含 demo-entry／SVP） |
+| L1 | `.\docs\run-smoke-l1.ps1` | API + UI automation=PASS |
+| UI | `.\docs\run-ui-smoke.ps1`（新建可加 `-Headed`） | `ALL_UI_SMOKE_OK` |
+| Release | `.\docs\run-release-gate.ps1`（bootRun UP；可 `-SkipCheck`） | `ALL_RELEASE_GATE_OK` |
+| Runner 對齊 | `.\docs\verify-runner-served.ps1` | `ALL_RUNNER_SERVED_OK` |
+
+## 本機
+
+```powershell
+.\scripts\check.ps1
+.\gradlew.bat bootRun
+# 另開：.\docs\run-release-gate.ps1 -SkipCheck
+```
