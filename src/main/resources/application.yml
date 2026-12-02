@@ -2,6 +2,9 @@ server:
   port: 8099
 
 spring:
+  # 機密＝.env（EOS security.md §機密與 .env SOP）：optional＝無檔不報錯；OS 環境變數優先於 .env
+  config:
+    import: optional:file:./.env[.properties]
   application:
     name: trading-blockchain
   datasource:
@@ -39,14 +42,16 @@ trading:
     mode: mock
     rpc-url: http://127.0.0.1:8545
     contract-address: ""
-    private-key: ""
+    # A 級機密：web3 模式才需要，一律來自 .env／環境變數 CHAIN_PRIVATE_KEY（mock 預設空值，勿提交私鑰）
+    private-key: ${CHAIN_PRIVATE_KEY:}
     confirmations: 1
     asset-symbol: ETH
 
-# Demo JWT — 正式環境改環境變數／KMS
+# A 級機密：JWT 簽章密鑰一律來自 .env／環境變數（無預設值＝缺值即啟動失敗；HS256 至少 32 字元）。
+# 本機：.\scripts\init-env.ps1 產生隨機值；正式環境改 KMS／Secret Manager。
 app:
   jwt:
-    secret: ${JWT_SECRET:TradingBlockChainDemoSecretKeyMustBeLongEnough32+}
+    secret: ${APP_JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
 
 management:
@@ -108,7 +113,8 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:trading_blockchain}
     username: ${DB_USERNAME:trading}
-    password: ${DB_PASSWORD:trading}
+    # A 級機密：Postgres 密碼來自 .env 的 POSTGRES_PASSWORD（與 docker-compose 共用；無預設）
+    password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
   data:
     redis:

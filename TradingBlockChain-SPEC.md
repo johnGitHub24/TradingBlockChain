@@ -21,7 +21,8 @@ V1 **不**強制本機跑 Anvil／Hardhat 才過 `check`；真節點為可選 De
 | Framework | Spring Boot 3.2 |
 | DB | H2（本機／test）／PostgreSQL（docker profile） |
 | Security | Spring Security HTTP Basic + BCrypt |
-| Test | JUnit 5（unit + `@Tag("integration")`） |
+| 機密 | `.env`（`APP_JWT_SECRET`／`POSTGRES_PASSWORD`／選用 `CHAIN_PRIVATE_KEY`）；範本 `env.example`、`scripts/init-env.ps1`、`bootRun` 自動 `initEnv`；yml／compose 無字面密碼（EOS `security.md` §機密與 `.env` SOP；舊版入庫的預設值視同外洩，已移除） |
+| Test | JUnit 5（unit + `@Tag("integration")`）；測試以 Gradle `environment` 注入假密鑰，不需 `.env` |
 | Port | **8099** |
 | Frontend | 同埠靜態 Demo |
 

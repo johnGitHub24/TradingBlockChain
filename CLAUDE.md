@@ -20,6 +20,7 @@
 - IntelliJ：`.\scripts\fix-intellij-run.ps1` → Run 選 **TradingBlockChainApplication**／**bootRun (Gradle)**；詳見 [`docs/IntelliJ-IDE-啟動設定.md`](docs/IntelliJ-IDE-啟動設定.md)（權威 EOS `intellij-bootRun-portable.md`）
 - **Demo-ready：** `bootRun` 後 `.\docs\run-release-gate.ps1`；UI Smoke `/test/runner.html`
 - Docs standard：`knowledge/documentation.md`
+- **機密＝`.env`：** `env.example`（進 git）＋`scripts/init-env.ps1`；`bootRun` 依賴 `initEnv` 自動產生；yml `${APP_JWT_SECRET}`／`${POSTGRES_PASSWORD}` 無預設；compose 同讀 `.env`；測試以 Gradle `environment` 注入假值（EOS `security.md` §機密與 `.env` SOP）
 
 ## 本專案專屬
 
