@@ -55,3 +55,27 @@ Headers：`Authorization`、`Idempotency-Key`（可選）
 ## GET /api/blockchain/verify（公開）
 
 → `{ valid, blockCount, message }`
+
+## POST /api/chain/deposit（認證）
+
+教學鏈上入金（對應 `SimpleWallet.deposit`；預設 mock）。
+
+```json
+{ "accountId": 1, "amount": 100 }
+```
+
+→ `200` `TransferResponse`（`status=CONFIRMED`，`chainMode=mock`）
+
+## POST /api/transfers（認證）
+
+```json
+{ "fromAccountId": 1, "toAccountId": 2, "amount": 40 }
+```
+
+- **BOLA：** 登入者必須擁有 `fromAccountId`（不可冒用他人付款）。  
+- 地址由 `DemoAddressBook` 對照，**不**接受客戶端任意 `from` 0x 字串。  
+- 成功：合約／mock 轉帳 → 雙式帳本 → Hash Chain → `status=CONFIRMED`＋`txHash`。
+
+## GET /api/transfers/{transferId}（認證）
+
+查自己發起的轉帳單。

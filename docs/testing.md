@@ -22,6 +22,8 @@
 | AUTH-001 | — | `AuthBolaIntegrationTest#loginJwt` | JWT 登入 |
 | AUTH-002 | — | `AuthBolaIntegrationTest#bolaRejectsForeignDeposit` | BOLA 403 |
 | OUTBOX-001 | `OutboxRelayTest` | （成交／入金整合路徑寫入 outbox） | Outbox Relay |
+| TRANSFER-001 | `MockChainGatewayTest`（CHAIN-MOCK-001／002） | `OnChainTransferIntegrationTest#transferFlow` | 鏈上入金＋轉帳＋帳本＋verify |
+| TRANSFER-002 | — | `OnChainTransferIntegrationTest#bolaFromAccount` | 不可冒用他人 fromAccountId |
 
 ## Runtime Smoke（真開埠）
 

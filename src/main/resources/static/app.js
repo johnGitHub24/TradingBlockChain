@@ -31,6 +31,8 @@
         password: $('password').value
       }, false);
       $('accountId').value = data.accountId;
+      if ($('chainAccountId')) $('chainAccountId').value = data.accountId;
+      if ($('fromAccountId')) $('fromAccountId').value = data.accountId;
       out('account-out', data);
     } catch (e) { out('account-out', e.body || e.message); }
   };
@@ -83,5 +85,28 @@
   $('btn-verify').onclick = async () => {
     try { out('market-out', await api('GET', '/api/blockchain/verify')); }
     catch (e) { out('market-out', e.body || e.message); }
+  };
+
+  $('btn-chain-deposit').onclick = async () => {
+    try {
+      const accountId = Number($('chainAccountId').value || $('accountId').value);
+      const data = await api('POST', '/api/chain/deposit', {
+        accountId,
+        amount: Number($('chainDepositAmount').value)
+      }, true);
+      if ($('fromAccountId') && !$('fromAccountId').value) $('fromAccountId').value = accountId;
+      out('chain-out', data);
+    } catch (e) { out('chain-out', e.body || e.message); }
+  };
+
+  $('btn-chain-transfer').onclick = async () => {
+    try {
+      const data = await api('POST', '/api/transfers', {
+        fromAccountId: Number($('fromAccountId').value || $('accountId').value),
+        toAccountId: Number($('toAccountId').value),
+        amount: Number($('transferAmount').value)
+      }, true);
+      out('chain-out', data);
+    } catch (e) { out('chain-out', e.body || e.message); }
   };
 })();

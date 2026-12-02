@@ -7,10 +7,11 @@
 模擬金融交易平台，整合：
 
 1. **Trading Engine**：限價下單、訂單簿、價格－時間優先撮合、部分成交／取消  
-2. **Blockchain Ledger**：雙式記帳＋ SHA-256 Hash Chain（教學鏈，非公鏈共識）  
+2. **Blockchain Ledger**：雙式記帳＋ SHA-256 Hash Chain（教學鏈／稽核；非公鏈共識）  
 3. **Risk Control**：餘額／名目檢查、掛單凍結  
+4. **On-chain Transfer Bridge（PHASE 6）**：Spring Boot ↔ Solidity `SimpleWallet`（`contracts/`）；預設 `trading.chain.mode=mock`；可選本機 EVM（`web3`）  
 
-V1 **不**導入 Kafka／Redis／微服務拆分（PHASE 5）。
+V1 **不**強制本機跑 Anvil／Hardhat 才過 `check`；真節點為可選 Demo。
 
 ## 2. 技術組合（V1.0）
 
@@ -37,8 +38,11 @@ V1 **不**導入 Kafka／Redis／微服務拆分（PHASE 5）。
 | GET | `/api/trades/{symbol}` | 成交（公開） |
 | GET | `/api/ledger/{accountId}` | 帳本 |
 | GET | `/api/blockchain/verify` | 鏈驗證（公開） |
+| POST | `/api/chain/deposit` | 鏈上入金（對應合約 deposit；需認證＋BOLA） |
+| POST | `/api/transfers` | 鏈上轉帳（授權帳戶→合約→帳本／Hash Chain） |
+| GET | `/api/transfers/{transferId}` | 查轉帳單 |
 
-詳見 [API規格書.md](API規格書.md)。
+詳見 [API規格書.md](API規格書.md)。`from` **不得**盲信客戶端 0x 字串；以 `fromAccountId`＋擁有權對照 `DemoAddressBook`。
 
 ## 4. 不變量
 
@@ -57,6 +61,7 @@ V1 **不**導入 Kafka／Redis／微服務拆分（PHASE 5）。
 | 3 Double-entry＋Hash Chain | ✅ |
 | 4 Idempotency／Locking／Audit／Security | ✅（Basic；JWT／OWASP 深測可續） |
 | 5 Redis／Outbox／Docker Compose | ✅（Kafka 以 LoggingOutboxPublisher 模擬；真 Kafka 可換 Publisher） |
+| 6 On-chain Transfer（Solidity＋Gateway） | ✅ mock 全綠；web3＝RPC 骨架＋`contracts/README.md`（Web3j 完整送簽可續） |
 
 ## 6. Demo-ready
 

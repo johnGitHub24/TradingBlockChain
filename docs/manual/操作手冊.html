@@ -20,24 +20,24 @@ ol.callouts{list-style:none;padding:0}ol.callouts li{margin:6px 0;display:flex;g
 .case{display:inline-block;background:#0b1218;border:1px solid var(--line);border-radius:999px;padding:0 10px;font-size:12px}
 footer{color:var(--muted);border-top:1px solid var(--line);margin-top:40px;padding-top:12px}
 </style></head><body><div class="wrap">
-<header><h1>TradingBlockChain 操作手冊</h1><p class="muted">開戶／入金／撮合／Hash Chain 驗證（自動截圖）</p>
-<p class="muted">2026/12/1 14:22:01 · <code>http://localhost:8099</code> · <code>docs/run-manual.ps1</code></p></header>
+<header><h1>TradingBlockChain 操作手冊</h1><p class="muted">開戶／入金／撮合／Hash Chain／鏈上橋接／Hover tip（自動截圖）</p>
+<p class="muted">2026/12/1 18:23:55 · <code>http://localhost:8099</code> · <code>docs/run-manual.ps1</code></p></header>
 <h2>前置條件</h2><table class="acc"><tr><th>項目</th><th>值</th><th>說明</th></tr><tr><td>網址</td><td><code>http://localhost:8099/</code></td><td>Gradle bootRun（勿對 *Application 綠箭頭）</td></tr><tr><td>認證</td><td><code>HTTP Basic</code></td><td>開戶後用同一帳密呼叫寫入 API</td></tr><tr><td>驗證</td><td><code>check.ps1 + run-release-gate.ps1</code></td><td>手冊本身不進 check</td></tr></table>
-<section id="overview"><h2>導覽圖</h2><p class="muted">點縮圖跳步驟。</p><div class="ov-chapter"><div class="ov-ch-title">1. 開始：Demo 入口</div><div class="ov-steps"><a class="ov-node" href="#step-overview"><img src="shots/01-overview.png" alt=""><span><b>1.1</b> 首頁全貌：Demo 入口與交易面板</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">2. 開戶、入金與下單</div><div class="ov-steps"><a class="ov-node" href="#step-create"><img src="shots/02-create.png" alt=""><span><b>2.1</b> 建立帳戶</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-deposit"><img src="shots/03-deposit.png" alt=""><span><b>2.2</b> 模擬入金 USDT</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-order"><img src="shots/04-order.png" alt=""><span><b>2.3</b> 掛買單（可能待撮合）</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">3. 帳本與鏈驗證</div><div class="ov-steps"><a class="ov-node" href="#step-verify"><img src="shots/05-verify.png" alt=""><span><b>3.1</b> 驗證 Hash Chain</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">4. Hover 呼叫鏈</div><div class="ov-steps"><a class="ov-node" href="#step-hover"><img src="shots/06-hover.png" alt=""><span><b>4.1</b> Hover：下單呼叫鏈</span></a></div></div></section>
-<nav class="toc"><h2>目錄</h2><ol><li><a href="#ch-start">1. 開始：Demo 入口</a><ol><li><a href="#step-overview">1.1 首頁全貌：Demo 入口與交易面板</a></li></ol></li><li><a href="#ch-trade">2. 開戶、入金與下單</a><ol><li><a href="#step-create">2.1 建立帳戶</a></li><li><a href="#step-deposit">2.2 模擬入金 USDT</a></li><li><a href="#step-order">2.3 掛買單（可能待撮合）</a></li></ol></li><li><a href="#ch-chain">3. 帳本與鏈驗證</a><ol><li><a href="#step-verify">3.1 驗證 Hash Chain</a></li></ol></li><li><a href="#ch-trace">4. Hover 呼叫鏈</a><ol><li><a href="#step-hover">4.1 Hover：下單呼叫鏈</a></li></ol></li></ol></nav>
+<section id="overview"><h2>導覽圖</h2><p class="muted">點縮圖跳步驟。</p><div class="ov-chapter"><div class="ov-ch-title">1. 開始：Demo 入口</div><div class="ov-steps"><a class="ov-node" href="#step-overview"><img src="shots/01-overview.png" alt=""><span><b>1.1</b> 首頁全貌：Demo 入口與交易面板</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">2. 開戶、入金與下單</div><div class="ov-steps"><a class="ov-node" href="#step-create"><img src="shots/02-create.png" alt=""><span><b>2.1</b> 建立帳戶</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-deposit"><img src="shots/03-deposit.png" alt=""><span><b>2.2</b> 模擬入金 USDT</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-order"><img src="shots/04-order.png" alt=""><span><b>2.3</b> 掛買單（可能待撮合）</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">3. 帳本與鏈驗證</div><div class="ov-steps"><a class="ov-node" href="#step-verify"><img src="shots/05-verify.png" alt=""><span><b>3.1</b> 驗證 Hash Chain</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">4. 鏈上橋接</div><div class="ov-steps"><a class="ov-node" href="#step-chain-deposit"><img src="shots/06-chain-deposit.png" alt=""><span><b>4.1</b> 鏈上入金（SimpleWallet.deposit）</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-chain-transfer"><img src="shots/07-chain-transfer.png" alt=""><span><b>4.2</b> 鏈上轉帳（SimpleWallet.transfer）</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">5. Hover 呼叫鏈</div><div class="ov-steps"><a class="ov-node" href="#step-hover"><img src="shots/08-hover.png" alt=""><span><b>5.1</b> Hover：鏈上轉帳呼叫鏈</span></a></div></div></section>
+<nav class="toc"><h2>目錄</h2><ol><li><a href="#ch-start">1. 開始：Demo 入口</a><ol><li><a href="#step-overview">1.1 首頁全貌：Demo 入口與交易面板</a></li></ol></li><li><a href="#ch-trade">2. 開戶、入金與下單</a><ol><li><a href="#step-create">2.1 建立帳戶</a></li><li><a href="#step-deposit">2.2 模擬入金 USDT</a></li><li><a href="#step-order">2.3 掛買單（可能待撮合）</a></li></ol></li><li><a href="#ch-chain">3. 帳本與鏈驗證</a><ol><li><a href="#step-verify">3.1 驗證 Hash Chain</a></li></ol></li><li><a href="#ch-bridge">4. 鏈上橋接</a><ol><li><a href="#step-chain-deposit">4.1 鏈上入金（SimpleWallet.deposit）</a></li><li><a href="#step-chain-transfer">4.2 鏈上轉帳（SimpleWallet.transfer）</a></li></ol></li><li><a href="#ch-trace">5. Hover 呼叫鏈</a><ol><li><a href="#step-hover">5.1 Hover：鏈上轉帳呼叫鏈</a></li></ol></li></ol></nav>
 <section class="chapter" id="ch-start"><h2>1. 開始：Demo 入口</h2><article class="step" id="step-overview">
   <h3><span class="no">1.1</span>首頁全貌：Demo 入口與交易面板</h3>
-  <p class="purpose">一頁看懂入口與撮合／帳本 Demo 操作區。</p>
+  <p class="purpose">一頁看懂入口、撮合／帳本與鏈橋操作區。</p>
   <a class="shot" href="shots/01-overview.png" target="_blank"><img src="shots/01-overview.png" alt="首頁全貌：Demo 入口與交易面板" loading="lazy"></a>
-  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>Demo 入口：名詞小辭典／手冊／Runner／藍圖</li><li><span class="num">2</span>操作手冊（本截圖教學）</li><li><span class="num">3</span>系統檢測 Panel</li><li><span class="num">4</span>建立帳戶</li></ol></div>
-  <div><h4>操作步驟</h4><ol><li>開啟 http://localhost:8099/</li><li>確認 health UP</li></ol><h4>預期結果</h4><p>首頁載入；Demo 入口與四個面板可見。</p>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>Demo 入口：名詞小辭典／手冊／Runner／藍圖</li><li><span class="num">2</span>操作手冊（本截圖教學）</li><li><span class="num">3</span>hover tip 教學提示</li><li><span class="num">4</span>建立帳戶</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>開啟 http://localhost:8099/</li><li>確認 health UP</li></ol><h4>預期結果</h4><p>首頁載入；Demo 入口與面板可見。</p>
   <h4>API／案例</h4><p><code>GET /actuator/health</code></p><p><span class="case">DASH-001</span></p></div></div></article></section>
 <section class="chapter" id="ch-trade"><h2>2. 開戶、入金與下單</h2><article class="step" id="step-create">
   <h3><span class="no">2.1</span>建立帳戶</h3>
   <p class="purpose">註冊使用者並開交易帳戶，初始化 USDT／BTC 錢包。</p>
   <a class="shot" href="shots/02-create.png" target="_blank"><img src="shots/02-create.png" alt="建立帳戶" loading="lazy"></a>
   <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>建立帳戶 → POST /api/accounts</li><li><span class="num">2</span>回應含 accountId／username</li><li><span class="num">3</span>AccountId 自動填入後續表單</li></ol></div>
-  <div><h4>操作步驟</h4><ol><li>填 Username／Password</li><li>按「建立帳戶」</li><li>確認 accountId</li></ol><h4>預期結果</h4><p>accountId=3</p>
+  <div><h4>操作步驟</h4><ol><li>填 Username／Password</li><li>按「建立帳戶」</li><li>確認 accountId</li></ol><h4>預期結果</h4><p>accountId=1</p>
   <h4>API／案例</h4><p><code>POST /api/accounts → 201</code></p><p><span class="case">ACCOUNT-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:createAccount</code></summary>
       <p>開戶並初始化 USDT／BTC 錢包</p>
       <p class="muted">POST /api/accounts — 前台「建立帳戶」：註冊使用者並開交易帳戶</p>
@@ -59,7 +59,7 @@ footer{color:var(--muted);border-top:1px solid var(--line);margin-top:40px;paddi
   <p class="purpose">風控凍結 quote 後掛單；有對手則價格－時間優先撮合。</p>
   <a class="shot" href="shots/04-order.png" target="_blank"><img src="shots/04-order.png" alt="掛買單（可能待撮合）" loading="lazy"></a>
   <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>下單 BTC-USDT</li><li><span class="num">2</span>委託狀態 OPEN／FILLED…</li></ol></div>
-  <div><h4>操作步驟</h4><ol><li>Side=BUY</li><li>Price／Qty 確認</li><li>按下單</li></ol><h4>預期結果</h4><p>orderId=3 status=OPEN</p>
+  <div><h4>操作步驟</h4><ol><li>Side=BUY</li><li>Price／Qty 確認</li><li>按下單</li></ol><h4>預期結果</h4><p>orderId=1 status=OPEN</p>
   <h4>API／案例</h4><p><code>POST /api/orders</code></p><p><span class="case">ORDER-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:placeOrder</code></summary>
       <p>風控→凍結→撮合→帳本上鏈</p>
       <p class="muted">POST /api/orders — 前台「下單」：風控凍結後掛單並撮合</p>
@@ -70,22 +70,44 @@ footer{color:var(--muted);border-top:1px solid var(--line);margin-top:40px;paddi
   <p class="purpose">重算每塊 SHA-256 與 previousHash 連結，證明紀錄未被竄改。</p>
   <a class="shot" href="shots/05-verify.png" target="_blank"><img src="shots/05-verify.png" alt="驗證 Hash Chain" loading="lazy"></a>
   <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>驗證區塊鏈</li><li><span class="num">2</span>valid／blockCount／message</li></ol></div>
-  <div><h4>操作步驟</h4><ol><li>按「驗證區塊鏈」</li><li>確認 valid=true</li></ol><h4>預期結果</h4><p>valid=true blocks=9</p>
+  <div><h4>操作步驟</h4><ol><li>按「驗證區塊鏈」</li><li>確認 valid=true</li></ol><h4>預期結果</h4><p>valid=true blocks=3</p>
   <h4>API／案例</h4><p><code>GET /api/blockchain/verify</code></p><p><span class="case">CHAIN-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:verify</code></summary>
       <p>驗證 Hash Chain 未被竄改</p>
       <p class="muted">GET /api/blockchain/verify — 前台「驗證區塊鏈」：重算 Hash Chain</p>
       <ol><li><code>BlockchainController.verify</code> <span class="muted">鏈完整性 API</span></li><li><code>BlockchainLedgerService.verify</code> <span class="muted">逐塊重算 hash 與 previous 連結</span></li></ol>
     </details></article></section>
-<section class="chapter" id="ch-trace"><h2>4. Hover 呼叫鏈</h2><article class="step" id="step-hover">
-  <h3><span class="no">4.1</span>Hover：下單呼叫鏈</h3>
-  <p class="purpose">前端即可查程式進入點，不必翻原始碼。</p>
-  <a class="shot" href="shots/06-hover.png" target="_blank"><img src="shots/06-hover.png" alt="Hover：下單呼叫鏈" loading="lazy"></a>
-  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>滑過下單鈕</li><li><span class="num">2</span>tip：入口＋Controller→Service→Matching</li></ol></div>
-  <div><h4>操作步驟</h4><ol><li>滑鼠停在「下單」</li><li>讀 tip 分層與中文</li></ol><h4>預期結果</h4><p>tip 可見且含程式進入點。</p>
-  <h4>API／案例</h4><p><code>—（前端 code-trace.json）</code></p><p><span class="case">TRACE-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:placeOrder</code></summary>
-      <p>風控→凍結→撮合→帳本上鏈</p>
-      <p class="muted">POST /api/orders — 前台「下單」：風控凍結後掛單並撮合</p>
-      <ol><li><code>OrderController.place</code> <span class="muted">下單 API；冪等</span></li><li><code>OrderService.place</code> <span class="muted">風控凍結、落單、觸發撮合</span></li><li><code>MatchingEngine.match</code> <span class="muted">價格時間優先撮合與結算</span></li></ol>
+<section class="chapter" id="ch-bridge"><h2>4. 鏈上橋接</h2><article class="step" id="step-chain-deposit">
+  <h3><span class="no">4.1</span>鏈上入金（SimpleWallet.deposit）</h3>
+  <p class="purpose">Backend 呼叫 ChainGateway.deposit（mock 對應合約），並寫入帳本。</p>
+  <a class="shot" href="shots/06-chain-deposit.png" target="_blank"><img src="shots/06-chain-deposit.png" alt="鏈上入金（SimpleWallet.deposit）" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>第 5 區：鏈上橋接</li><li><span class="num">2</span>鏈上入金 → POST /api/chain/deposit</li><li><span class="num">3</span>status／txHash／chainMode</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>確認 AccountId</li><li>Amount=100</li><li>按「鏈上入金」</li></ol><h4>預期結果</h4><p>status=CONFIRMED mode=mock</p>
+  <h4>API／案例</h4><p><code>POST /api/chain/deposit</code></p><p><span class="case">TRANSFER-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:chainDeposit</code></summary>
+      <p>鏈上入金（教學）：合約 deposit → 帳本／Hash Chain</p>
+      <p class="muted">POST /api/chain/deposit — 鏈上入金：對應 SimpleWallet.deposit（mock／web3）</p>
+      <ol><li><code>TransferController.chainDeposit</code> <span class="muted">接收鏈上入金 API</span></li><li><code>OnChainTransferService.chainDeposit</code> <span class="muted">合約入金後寫帳本</span></li><li><code>MockChainGateway.deposit</code> <span class="muted">模擬 SimpleWallet.deposit</span></li></ol>
+    </details></article>
+<article class="step" id="step-chain-transfer">
+  <h3><span class="no">4.2</span>鏈上轉帳（SimpleWallet.transfer）</h3>
+  <p class="purpose">授權帳戶 → 風控 → 合約 transfer → 雙式帳本／Hash Chain。</p>
+  <a class="shot" href="shots/07-chain-transfer.png" target="_blank"><img src="shots/07-chain-transfer.png" alt="鏈上轉帳（SimpleWallet.transfer）" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>鏈上轉帳 → POST /api/transfers</li><li><span class="num">2</span>對手 ToAccountId</li><li><span class="num">3</span>CONFIRMED＋txHash</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>填 ToAccountId（對手戶）</li><li>Amount=40</li><li>按「鏈上轉帳」</li></ol><h4>預期結果</h4><p>status=CONFIRMED tx=0xmock0000000000000000000000000000000000000000000000000000000002</p>
+  <h4>API／案例</h4><p><code>POST /api/transfers</code></p><p><span class="case">TRANSFER-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:chainTransfer</code></summary>
+      <p>Backend×合約轉帳並入雙式帳本／Hash Chain</p>
+      <p class="muted">POST /api/transfers — 鏈上轉帳：授權→風控→合約→帳本／Hash Chain</p>
+      <ol><li><code>TransferController.transfer</code> <span class="muted">接收鏈上轉帳 API</span></li><li><code>OnChainTransferService.transfer</code> <span class="muted">授權／風控／ChainGateway／雙式帳本</span></li><li><code>MockChainGateway.transfer</code> <span class="muted">模擬 SimpleWallet.transfer</span></li></ol>
+    </details></article></section>
+<section class="chapter" id="ch-trace"><h2>5. Hover 呼叫鏈</h2><article class="step" id="step-hover">
+  <h3><span class="no">5.1</span>Hover：鏈上轉帳呼叫鏈</h3>
+  <p class="purpose">前端即可查程式進入點（EOS C5 必做），不必翻原始碼。</p>
+  <a class="shot" href="shots/08-hover.png" target="_blank"><img src="shots/08-hover.png" alt="Hover：鏈上轉帳呼叫鏈" loading="lazy"></a>
+  <div class="cols"><div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>滑過「鏈上轉帳」</li><li><span class="num">2</span>tip：HTTP → Controller → Service → Chain</li></ol></div>
+  <div><h4>操作步驟</h4><ol><li>滑鼠停在「鏈上轉帳」</li><li>讀 tip 分層與中文</li></ol><h4>預期結果</h4><p>tip 可見且含程式進入點與 Chain 層。</p>
+  <h4>API／案例</h4><p><code>—（前端 code-trace.json）</code></p><p><span class="case">TRACE-001</span></p></div></div><details class="trace"><summary>背後程式 <code>action:chainTransfer</code></summary>
+      <p>Backend×合約轉帳並入雙式帳本／Hash Chain</p>
+      <p class="muted">POST /api/transfers — 鏈上轉帳：授權→風控→合約→帳本／Hash Chain</p>
+      <ol><li><code>TransferController.transfer</code> <span class="muted">接收鏈上轉帳 API</span></li><li><code>OnChainTransferService.transfer</code> <span class="muted">授權／風控／ChainGateway／雙式帳本</span></li><li><code>MockChainGateway.transfer</code> <span class="muted">模擬 SimpleWallet.transfer</span></li></ol>
     </details></article></section>
 <footer><p>重產：服務 UP 後執行 <code>.\docs\run-manual.ps1</code>。劇本 <code>docs/manual/flows.mjs</code>。</p></footer>
 </div></body></html>

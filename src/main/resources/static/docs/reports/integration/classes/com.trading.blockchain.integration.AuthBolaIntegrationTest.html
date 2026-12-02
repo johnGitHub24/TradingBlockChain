@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+<meta http-equiv="x-ua-compatible" content="IE=edge"/>
+<title>Test results - AuthBolaIntegrationTest</title>
+<link href="../css/base-style.css" rel="stylesheet" type="text/css"/>
+<link href="../css/style.css" rel="stylesheet" type="text/css"/>
+<script src="../js/report.js" type="text/javascript"></script>
+</head>
+<body>
+<div id="content">
+<h1>AuthBolaIntegrationTest</h1>
+<div class="breadcrumbs">
+<a href="../index.html">all</a> &gt; 
+<a href="../packages/com.trading.blockchain.integration.html">com.trading.blockchain.integration</a> &gt; AuthBolaIntegrationTest</div>
+<div id="summary">
+<table>
+<tr>
+<td>
+<div class="summaryGroup">
+<table>
+<tr>
+<td>
+<div class="infoBox" id="tests">
+<div class="counter">2</div>
+<p>tests</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="failures">
+<div class="counter">0</div>
+<p>failures</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="ignored">
+<div class="counter">0</div>
+<p>ignored</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="duration">
+<div class="counter">1.378s</div>
+<p>duration</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</td>
+<td>
+<div class="infoBox success" id="successRate">
+<div class="percent">100%</div>
+<p>successful</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div id="tabs">
+<ul class="tabLinks">
+<li>
+<a href="#tab0">Tests</a>
+</li>
+<li>
+<a href="#tab1">Standard output</a>
+</li>
+</ul>
+<div id="tab0" class="tab">
+<h2>Tests</h2>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Method name</th>
+<th>Duration</th>
+<th>Result</th>
+</tr>
+</thead>
+<tr>
+<td class="success">AUTH-002 BOLA: cannot deposit into another account</td>
+<td class="success">bolaRejectsForeignDeposit()</td>
+<td class="success">1.139s</td>
+<td class="success">passed</td>
+</tr>
+<tr>
+<td class="success">AUTH-001 login returns Bearer JWT</td>
+<td class="success">loginJwt()</td>
+<td class="success">0.239s</td>
+<td class="success">passed</td>
+</tr>
+</table>
+</div>
+<div id="tab1" class="tab">
+<h2>Standard output</h2>
+<span class="code">
+<pre>2026-12-01T18:22:25.180+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.trading.blockchain.integration.AuthBolaIntegrationTest]: AuthBolaIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-01T18:22:25.212+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.trading.blockchain.TradingBlockChainApplication for test class com.trading.blockchain.integration.AuthBolaIntegrationTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+ :: Spring Boot ::                (v3.2.2)
+
+2026-12-01T18:22:25.311+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] c.t.b.i.AuthBolaIntegrationTest          : Starting AuthBolaIntegrationTest using Java 21.0.12 with PID 26740 (started by Peng in D:\SouceDemo\RemoteSpringBoot\TradingBlockChain)
+2026-12-01T18:22:25.311+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] c.t.b.i.AuthBolaIntegrationTest          : The following 1 profile is active: &quot;test&quot;
+2026-12-01T18:22:25.915+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-12-01T18:22:25.919+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-01T18:22:25.948+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 28 ms. Found 11 JPA repository interfaces.
+2026-12-01T18:22:26.218+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-12-01T18:22:26.222+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
+2026-12-01T18:22:26.222+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-01T18:22:26.222+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Starting...
+2026-12-01T18:22:26.222+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] com.zaxxer.hikari.pool.HikariPool        : HikariPool-2 - Added connection conn10: url=jdbc:h2:mem:blockchain user=SA
+2026-12-01T18:22:26.222+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Start completed.
+2026-12-01T18:22:26.623+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-01T18:22:26.634+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-01T18:22:27.282+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.b.a.w.s.WelcomePageHandlerMapping    : Adding welcome page: class path resource [static/index.html]
+2026-12-01T18:22:27.462+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoint(s) beneath base path '/actuator'
+2026-12-01T18:22:27.488+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.s.web.DefaultSecurityFilterChain     : Will secure any request with [org.springframework.security.web.session.DisableEncodeUrlFilter@4795def, org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter@4d33713a, org.springframework.security.web.context.SecurityContextHolderFilter@5f849a79, org.springframework.security.web.header.HeaderWriterFilter@164212ad, org.springframework.web.filter.CorsFilter@6145be92, org.springframework.security.web.authentication.logout.LogoutFilter@4a4cdeb0, com.trading.blockchain.security.JwtAuthenticationFilter@2eb3e87c, org.springframework.security.web.authentication.www.BasicAuthenticationFilter@d388775, org.springframework.security.web.savedrequest.RequestCacheAwareFilter@54372b03, org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter@2e40d8f9, org.springframework.security.web.authentication.AnonymousAuthenticationFilter@23f77c2d, org.springframework.security.web.session.SessionManagementFilter@78288298, org.springframework.security.web.access.ExceptionTranslationFilter@476efc81, org.springframework.security.web.access.intercept.AuthorizationFilter@c7ba58d]
+2026-12-01T18:22:27.737+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.b.a.h2.H2ConsoleAutoConfiguration    : H2 console available at '/h2-console'. Database available at 'jdbc:h2:mem:blockchain'
+2026-12-01T18:22:27.817+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
+2026-12-01T18:22:27.817+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
+2026-12-01T18:22:27.817+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 0 ms
+2026-12-01T18:22:27.859+08:00  INFO 26740 --- [trading-blockchain] [    Test worker] c.t.b.i.AuthBolaIntegrationTest          : Started AuthBolaIntegrationTest in 2.634 seconds (process running for 17.27)
+</pre>
+</span>
+</div>
+</div>
+<div id="footer">
+<p>
+<div>
+<label class="hidden" id="label-for-line-wrapping-toggle" for="line-wrapping-toggle">Wrap lines
+<input id="line-wrapping-toggle" type="checkbox" autocomplete="off"/>
+</label>
+</div>Generated by 
+<a href="http://www.gradle.org">Gradle 8.5</a> at 2026年12月1日 下午6:22:31</p>
+</div>
+</div>
+</body>
+</html>

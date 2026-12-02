@@ -8,7 +8,9 @@
     "GET /api/orderbook/{symbol}": "前台「訂單簿」：聚合未成交買賣價量",
     "GET /api/trades/{symbol}": "前台「成交」：查詢成交紀錄",
     "GET /api/ledger/{accountId}": "前台「帳本」：雙式記帳分錄",
-    "GET /api/blockchain/verify": "前台「驗證區塊鏈」：重算 Hash Chain"
+    "GET /api/blockchain/verify": "前台「驗證區塊鏈」：重算 Hash Chain",
+    "POST /api/transfers": "鏈上轉帳：授權→風控→合約→帳本／Hash Chain",
+    "POST /api/chain/deposit": "鏈上入金：對應 SimpleWallet.deposit（mock／web3）"
   },
   "methods": {
     "com.trading.blockchain.controller.AccountController#create": "接收開戶請求並回傳帳戶",
@@ -26,7 +28,13 @@
     "com.trading.blockchain.controller.LedgerController#list": "回傳帳戶分錄",
     "com.trading.blockchain.service.DoubleEntryLedgerService#listByAccount": "依帳戶查帳本",
     "com.trading.blockchain.controller.BlockchainController#verify": "鏈完整性 API",
-    "com.trading.blockchain.service.BlockchainLedgerService#verify": "逐塊重算 hash 與 previous 連結"
+    "com.trading.blockchain.service.BlockchainLedgerService#verify": "逐塊重算 hash 與 previous 連結",
+    "com.trading.blockchain.controller.TransferController#transfer": "接收鏈上轉帳 API",
+    "com.trading.blockchain.service.OnChainTransferService#transfer": "授權／風控／ChainGateway／雙式帳本",
+    "com.trading.blockchain.chain.MockChainGateway#transfer": "模擬 SimpleWallet.transfer",
+    "com.trading.blockchain.chain.MockChainGateway#deposit": "模擬 SimpleWallet.deposit",
+    "com.trading.blockchain.controller.TransferController#chainDeposit": "接收鏈上入金 API",
+    "com.trading.blockchain.service.OnChainTransferService#chainDeposit": "合約入金後寫帳本"
   },
   "traces": {
     "action:createAccount": {
@@ -91,6 +99,24 @@
       "chain": [
         "com.trading.blockchain.controller.BlockchainController#verify",
         "com.trading.blockchain.service.BlockchainLedgerService#verify"
+      ]
+    },
+    "action:chainTransfer": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/transfers" },
+      "zh": "Backend×合約轉帳並入雙式帳本／Hash Chain",
+      "chain": [
+        "com.trading.blockchain.controller.TransferController#transfer",
+        "com.trading.blockchain.service.OnChainTransferService#transfer",
+        "com.trading.blockchain.chain.MockChainGateway#transfer"
+      ]
+    },
+    "action:chainDeposit": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/chain/deposit" },
+      "zh": "鏈上入金（教學）：合約 deposit → 帳本／Hash Chain",
+      "chain": [
+        "com.trading.blockchain.controller.TransferController#chainDeposit",
+        "com.trading.blockchain.service.OnChainTransferService#chainDeposit",
+        "com.trading.blockchain.chain.MockChainGateway#deposit"
       ]
     }
   }

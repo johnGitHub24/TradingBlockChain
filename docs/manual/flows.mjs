@@ -5,7 +5,7 @@
 
 export const meta = {
   title: 'TradingBlockChain 操作手冊',
-  subtitle: '開戶／入金／撮合／Hash Chain 驗證（自動截圖）',
+  subtitle: '開戶／入金／撮合／Hash Chain／鏈上橋接／Hover tip（自動截圖）',
   prereq: [
     { item: '網址', value: 'http://localhost:8099/', note: 'Gradle bootRun（勿對 *Application 綠箭頭）' },
     { item: '認證', value: 'HTTP Basic', note: '開戶後用同一帳密呼叫寫入 API' },
@@ -17,12 +17,14 @@ export const chapters = [
   { id: 'start', title: '開始：Demo 入口' },
   { id: 'trade', title: '開戶、入金與下單' },
   { id: 'chain', title: '帳本與鏈驗證' },
+  { id: 'bridge', title: '鏈上橋接' },
   { id: 'trace', title: 'Hover 呼叫鏈' }
 ];
 
 export const outcomes = [
   { key: 'account', label: '帳戶已建立', step: 'create', tone: 'ok' },
-  { key: 'chain', label: '鏈驗證 valid=true', step: 'verify', tone: 'ok' }
+  { key: 'chain', label: '鏈驗證 valid=true', step: 'verify', tone: 'ok' },
+  { key: 'bridge', label: '鏈上轉帳 CONFIRMED', step: 'chain-transfer', tone: 'ok' }
 ];
 
 export const steps = [
@@ -37,12 +39,12 @@ export const steps = [
     callouts: [
       { sel: '[data-eos-demo-entry="true"]', text: 'Demo 入口：名詞小辭典／手冊／Runner／藍圖' },
       { sel: '[data-testid="nav-manual"]', text: '操作手冊（本截圖教學）' },
-      { sel: '#eos-svp-mount', text: '系統檢測 Panel' },
+      { sel: '[data-testid="trace-hint"]', text: 'hover tip 教學提示' },
       { sel: '[data-testid="btn-create"]', text: '建立帳戶' }
     ],
-    purpose: '一頁看懂入口與撮合／帳本 Demo 操作區。',
+    purpose: '一頁看懂入口、撮合／帳本與鏈橋操作區。',
     ops: ['開啟 http://localhost:8099/', '確認 health UP'],
-    expect: '首頁載入；Demo 入口與四個面板可見。',
+    expect: '首頁載入；Demo 入口與面板可見。',
     cases: ['DASH-001'],
     api: 'GET /actuator/health',
     traceKey: null
@@ -125,23 +127,64 @@ export const steps = [
     traceKey: 'action:verify'
   },
   {
+    id: 'chain-deposit',
+    chapter: 'bridge',
+    title: '鏈上入金（SimpleWallet.deposit）',
+    shot: 'full',
+    async run({ ui, state }) {
+      state.chainDeposit = await ui.chainDeposit('100');
+    },
+    callouts: [
+      { sel: '[data-testid="chain-bridge-panel"]', text: '第 5 區：鏈上橋接' },
+      { sel: '[data-testid="btn-chain-deposit"]', text: '鏈上入金 → POST /api/chain/deposit' },
+      { sel: '[data-testid="chain-out"]', text: 'status／txHash／chainMode' }
+    ],
+    purpose: 'Backend 呼叫 ChainGateway.deposit（mock 對應合約），並寫入帳本。',
+    ops: ['確認 AccountId', 'Amount=100', '按「鏈上入金」'],
+    expect: (s) => `status=${s.chainDeposit?.status} mode=${s.chainDeposit?.chainMode}`,
+    cases: ['TRANSFER-001'],
+    api: 'POST /api/chain/deposit',
+    traceKey: 'action:chainDeposit'
+  },
+  {
+    id: 'chain-transfer',
+    chapter: 'bridge',
+    title: '鏈上轉帳（SimpleWallet.transfer）',
+    shot: 'full',
+    async run({ ui, state }) {
+      state.counterparty = await ui.ensureCounterparty();
+      state.transfer = await ui.chainTransfer('40');
+    },
+    callouts: [
+      { sel: '[data-testid="btn-chain-transfer"]', text: '鏈上轉帳 → POST /api/transfers' },
+      { sel: '[data-testid="to-account-id"]', text: '對手 ToAccountId' },
+      { sel: '[data-testid="chain-out"]', text: 'CONFIRMED＋txHash' }
+    ],
+    purpose: '授權帳戶 → 風控 → 合約 transfer → 雙式帳本／Hash Chain。',
+    ops: ['填 ToAccountId（對手戶）', 'Amount=40', '按「鏈上轉帳」'],
+    expect: (s) => `status=${s.transfer?.status} tx=${s.transfer?.txHash ?? '?'}`,
+    cases: ['TRANSFER-001'],
+    api: 'POST /api/transfers',
+    traceKey: 'action:chainTransfer'
+  },
+  {
     id: 'hover',
     chapter: 'trace',
-    title: 'Hover：下單呼叫鏈',
+    title: 'Hover：鏈上轉帳呼叫鏈',
     shot: 'full',
     keepScroll: true,
     async run({ ui }) {
-      await ui.showTrace('action:placeOrder');
+      await ui.showTrace('action:chainTransfer');
     },
     callouts: [
-      { sel: '[data-trace="action:placeOrder"]', text: '滑過下單鈕' },
-      { sel: '[data-testid="trace-tip-shot"]', text: 'tip：入口＋Controller→Service→Matching' }
+      { sel: '[data-trace="action:chainTransfer"]', text: '滑過「鏈上轉帳」' },
+      { sel: '[data-testid="trace-tip-shot"]', text: 'tip：HTTP → Controller → Service → Chain' }
     ],
-    purpose: '前端即可查程式進入點，不必翻原始碼。',
-    ops: ['滑鼠停在「下單」', '讀 tip 分層與中文'],
-    expect: 'tip 可見且含程式進入點。',
+    purpose: '前端即可查程式進入點（EOS C5 必做），不必翻原始碼。',
+    ops: ['滑鼠停在「鏈上轉帳」', '讀 tip 分層與中文'],
+    expect: 'tip 可見且含程式進入點與 Chain 層。',
     cases: ['TRACE-001'],
     api: '—（前端 code-trace.json）',
-    traceKey: 'action:placeOrder'
+    traceKey: 'action:chainTransfer'
   }
 ];

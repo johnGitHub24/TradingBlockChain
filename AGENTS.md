@@ -15,6 +15,7 @@
 - optional-frontend: **yes**（同埠靜態）
 - 驗證入口：`.\scripts\check.ps1`
 - 本機 Demo：`bootRun` → http://localhost:8099/
+- **hover tip／操作手冊（必做）：** `code-trace.json`＋`.\docs\run-manual.ps1` → `/manual/`
 
 ## 本專案專屬
 

@@ -10,7 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * 【職責】應用 Bean：密碼編碼與設定屬性。
  */
 @Configuration
-@EnableConfigurationProperties(TradingProperties.class)
+@EnableConfigurationProperties({TradingProperties.class, ChainProperties.class})
 public class AppConfig {
 
     /**

@@ -61,6 +61,8 @@
           <li><span class="badge ok">DONE</span> JWT 登入＋BOLA 帳戶歸屬</li>
           <li><span class="badge ok">DONE</span> Outbox Relay（日誌 Publisher）</li>
           <li><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測</li>
+          <li><span class="badge ok">DONE</span> 鏈上橋接：SimpleWallet mock／web3＋轉帳／入金 API</li>
+          <li><span class="badge ok">DONE</span> hover tip（每鈕 data-trace → code-trace.json）</li>
         </ul>
       </div>
       <div class="progress-col">
@@ -127,6 +129,24 @@
     </div>
     <pre id="market-out" class="out"></pre>
   </section>
+
+  <section class="panel" id="chain-bridge-panel" data-testid="chain-bridge-panel">
+    <h2>5. 鏈上橋接（Backend × Solidity）</h2>
+    <p class="hint">預設 <code>trading.chain.mode=mock</code>；滑過按鈕可看 HTTP → Controller → Service → ChainGateway。需先開戶並用上方 Basic 身分。</p>
+    <div class="row">
+      <label>AccountId <input id="chainAccountId" type="number" data-testid="chain-account-id"/></label>
+      <label>Amount <input id="chainDepositAmount" value="100" data-testid="chain-deposit-amount"/></label>
+      <button data-trace="action:chainDeposit" class="trace-box" data-testid="btn-chain-deposit" id="btn-chain-deposit" type="button">鏈上入金</button>
+    </div>
+    <div class="row" style="margin-top:.55rem">
+      <label>FromAccountId <input id="fromAccountId" type="number" data-testid="from-account-id"/></label>
+      <label>ToAccountId <input id="toAccountId" type="number" data-testid="to-account-id"/></label>
+      <label>Amount <input id="transferAmount" value="40" data-testid="transfer-amount"/></label>
+      <button data-trace="action:chainTransfer" class="trace-box" data-testid="btn-chain-transfer" id="btn-chain-transfer" type="button">鏈上轉帳</button>
+    </div>
+    <pre id="chain-out" class="out" data-testid="chain-out"></pre>
+  </section>
+  <p class="hint trace-hint" data-testid="trace-hint">把滑鼠移到各功能鈕：浮出「HTTP 入口 → Controller → Service → Matching／Chain」中文呼叫鏈（<code>/code-trace.json</code>）。</p>
 </main>
 
 <div id="trace-tip" data-testid="trace-tip" hidden></div>

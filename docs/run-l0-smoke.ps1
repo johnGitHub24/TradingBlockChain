@@ -83,10 +83,16 @@ if ($demoPresentationOn) {
 
     $unitReport = Invoke-WebRequest -Uri ('{0}/docs/reports/unit/index.html' -f $BaseUrl) -UseBasicParsing -TimeoutSec 5
     if ($unitReport.StatusCode -ne 200) { throw 'unit report not 200 — run check.ps1 then restart bootRun' }
+    if ($unitReport.Content -match 'Gradle unit reports appear after check' -or $unitReport.Content -notmatch 'Test Summary|all packages|classes/') {
+        throw 'unit report still placeholder — run .\scripts\check.ps1 then restart bootRun'
+    }
     Write-Host 'unit-report=200' -ForegroundColor Green
 
     $intReport = Invoke-WebRequest -Uri ('{0}/docs/reports/integration/index.html' -f $BaseUrl) -UseBasicParsing -TimeoutSec 5
     if ($intReport.StatusCode -ne 200) { throw 'integration report not 200 — run check.ps1 then restart bootRun' }
+    if ($intReport.Content -match 'Gradle integration reports appear after check' -or $intReport.Content -notmatch 'Test Summary|all packages|classes/') {
+        throw 'integration report still placeholder — run .\scripts\check.ps1 then restart bootRun'
+    }
     Write-Host 'integration-report=200' -ForegroundColor Green
 }
 else {

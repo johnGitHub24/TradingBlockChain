@@ -95,6 +95,59 @@ function createUi(page) {
       await sleep(300);
       return body;
     },
+    async chainDeposit(amount) {
+      await page.$eval('[data-testid="chain-bridge-panel"]', (el) => el.scrollIntoView({ block: 'center' }));
+      await page.evaluate((a) => {
+        const acc = document.getElementById('accountId')?.value;
+        if (acc) {
+          document.getElementById('chainAccountId').value = acc;
+          document.getElementById('fromAccountId').value = acc;
+        }
+        document.getElementById('chainDepositAmount').value = a;
+      }, amount);
+      const [resp] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/api/chain/deposit') && r.request().method() === 'POST', { timeout: 20000 }),
+        page.click('[data-testid="btn-chain-deposit"]')
+      ]);
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok()) throw new Error(`chainDeposit HTTP ${resp.status()} ${JSON.stringify(body)}`);
+      await page.waitForFunction(() => (document.getElementById('chain-out')?.textContent || '').includes('CONFIRMED'), { timeout: 10000 });
+      await sleep(300);
+      return body;
+    },
+    async ensureCounterparty() {
+      const user = 'cp_' + Date.now().toString().slice(-8);
+      const body = await page.evaluate(async (u) => {
+        const res = await fetch('/api/accounts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: 'secret12' })
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error('counterparty ' + res.status);
+        document.getElementById('toAccountId').value = json.accountId;
+        return json;
+      }, user);
+      await sleep(200);
+      return body;
+    },
+    async chainTransfer(amount) {
+      await page.$eval('[data-testid="chain-bridge-panel"]', (el) => el.scrollIntoView({ block: 'center' }));
+      await page.evaluate((a) => {
+        document.getElementById('transferAmount').value = a;
+        const acc = document.getElementById('accountId')?.value;
+        if (acc) document.getElementById('fromAccountId').value = acc;
+      }, amount);
+      const [resp] = await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith('/api/transfers') && r.request().method() === 'POST', { timeout: 20000 }),
+        page.click('[data-testid="btn-chain-transfer"]')
+      ]);
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok()) throw new Error(`chainTransfer HTTP ${resp.status()} ${JSON.stringify(body)}`);
+      await page.waitForFunction(() => (document.getElementById('chain-out')?.textContent || '').includes('CONFIRMED'), { timeout: 10000 });
+      await sleep(300);
+      return body;
+    },
     async showTrace(key) {
       await page.waitForFunction(() => window.ChainTrace && Object.keys(window.ChainTrace.expectedTraceKeys()).length > 0, { timeout: 10000 });
       await page.$eval(`[data-trace="${key}"]`, (el) => {

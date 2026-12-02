@@ -104,3 +104,84 @@ tasks.register('aggregateJavadoc', Javadoc) {
     options.addStringOption('Xdoclint:none', '-quiet')
     failOnError = false
 }
+
+/**
+ * 【職責】把 Javadoc／Gradle HTML 測試報告覆寫進 bootRun classpath（避免同埠 404／占位頁）。
+ * 【開關】docs/eos-demo.profile.json presentationLayer；見 EOS demo-presentation-switch.md
+ */
+def eosDemoPresentationOn = {
+    def prop = findProperty('eosDemoPresentation')
+    if (prop != null) {
+        return !['false', '0', 'off'].contains(prop.toString().toLowerCase())
+    }
+    def profileFile = file('docs/eos-demo.profile.json')
+    if (!profileFile.exists()) {
+        profileFile = file('eos-demo.profile.json')
+    }
+    if (profileFile.exists()) {
+        def text = profileFile.text
+        if (text =~ /"demoPresentation"\s*:\s*"on"/) return true
+        if (text =~ /"demoPresentation"\s*:\s*"off"/) return false
+        if (text =~ /"presentationLayer"\s*:\s*true/) return true
+        if (text =~ /"presentationLayer"\s*:\s*false/) return false
+    }
+    return false
+}()
+
+tasks.register('syncDemoStaticToClasspath') {
+    group = 'documentation'
+    description = 'Mirror Javadoc + test HTML into build/resources/main/static/docs for bootRun'
+    onlyIf { eosDemoPresentationOn }
+
+    doLast {
+        def classpathDocs = file("${layout.buildDirectory.get().asFile}/resources/main/static/docs")
+        def srcDocs = file('src/main/resources/static/docs')
+
+        def mirrorTree = { File sourceDir, File dest ->
+            if (sourceDir == null || !sourceDir.exists() || !new File(sourceDir, 'index.html').exists()) {
+                return false
+            }
+            if (dest.exists()) {
+                dest.deleteDir()
+            }
+            dest.mkdirs()
+            copy {
+                from sourceDir
+                into dest
+            }
+            true
+        }
+
+        def javadocSrc = file('docs/javadoc')
+        if (mirrorTree(javadocSrc, new File(classpathDocs, 'javadoc'))) {
+            mirrorTree(javadocSrc, new File(srcDocs, 'javadoc'))
+        }
+
+        def unitBuild = file('build/reports/tests/test')
+        def unitSrc = new File(srcDocs, 'reports/unit')
+        def unitFrom = (unitBuild.exists() && new File(unitBuild, 'index.html').exists()) ? unitBuild : unitSrc
+        if (mirrorTree(unitFrom, new File(classpathDocs, 'reports/unit'))) {
+            if (unitBuild.exists() && new File(unitBuild, 'index.html').exists()) {
+                mirrorTree(unitBuild, new File(srcDocs, 'reports/unit'))
+            }
+        }
+
+        def intBuild = file('build/reports/tests/integrationTest')
+        def intSrc = new File(srcDocs, 'reports/integration')
+        def intFrom = (intBuild.exists() && new File(intBuild, 'index.html').exists()) ? intBuild : intSrc
+        if (mirrorTree(intFrom, new File(classpathDocs, 'reports/integration'))) {
+            if (intBuild.exists() && new File(intBuild, 'index.html').exists()) {
+                mirrorTree(intBuild, new File(srcDocs, 'reports/integration'))
+            }
+        }
+    }
+}
+
+tasks.named('syncDemoStaticToClasspath').configure {
+    dependsOn tasks.named('processResources')
+}
+
+tasks.named('bootRun').configure {
+    dependsOn tasks.named('processResources')
+    dependsOn tasks.named('syncDemoStaticToClasspath')
+}

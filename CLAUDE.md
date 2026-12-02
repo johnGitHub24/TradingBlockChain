@@ -17,15 +17,17 @@
 - optional-frontend: **yes**（同埠靜態 `src/main/resources/static/`）
 - 驗證入口：`.\scripts\check.ps1`（`gradlew check`＝unit + integration）
 - 本機 Demo：IntelliJ／Gradle `bootRun`（**勿**對 `*Application` 綠箭頭）→ http://localhost:8099/
-- IntelliJ：`.\scripts\fix-intellij-run.ps1` → Run 選 **TradingBlockChainApplication**／**bootRun (Gradle)**
+- IntelliJ：`.\scripts\fix-intellij-run.ps1` → Run 選 **TradingBlockChainApplication**／**bootRun (Gradle)**；詳見 [`docs/IntelliJ-IDE-啟動設定.md`](docs/IntelliJ-IDE-啟動設定.md)（權威 EOS `intellij-bootRun-portable.md`）
 - **Demo-ready：** `bootRun` 後 `.\docs\run-release-gate.ps1`；UI Smoke `/test/runner.html`
 - Docs standard：`knowledge/documentation.md`
 
 ## 本專案專屬
 
-- Domain: Trading Engine（限價撮合 Price-Time）＋ 雙式記帳＋ Hash Chain 帳本＋ 風控凍結
-- Case：ACCOUNT-001、WALLET-001、ORDER-001／002、MATCH-001、RISK-001、CHAIN-001、TRACE-001（單元＋整合成對）
-- hover 呼叫鏈：`static/code-trace.json`
+- Domain: Trading Engine（限價撮合 Price-Time）＋ 雙式記帳＋ Hash Chain 帳本＋ 風控凍結＋ **鏈上轉帳橋接**（`SimpleWallet.sol`／`ChainGateway`）
+- Case：ACCOUNT-001、WALLET-001、ORDER-001／002、MATCH-001、RISK-001、CHAIN-001、TRACE-001、TRANSFER-001／002（單元＋整合成對）
+- 鏈：`trading.chain.mode=mock`（預設，進 check）；`web3`＋`contracts/README.md`（本機 Anvil／Hardhat 可選）
+- **hover 呼叫鏈（必做）：** `static/code-trace.json`＋每鈕 `data-trace`（含鏈上入金／轉帳）；tip＝HTTP→Controller→Service→Chain
+- **操作手冊（機制 5）：** `bootRun` 後 `.\docs\run-manual.ps1` → `/manual/`（含鏈橋＋hover 步）
 - 架構：`docs/architecture.md`；DB：`docs/資料庫設計.md`；測試：`docs/testing.md`；驗證：`docs/驗證設計.md`
 - API：[API規格書.md](API規格書.md)
 

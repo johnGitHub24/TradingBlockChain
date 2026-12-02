@@ -34,6 +34,14 @@ trading:
     enabled: false
   outbox:
     poll-ms: 2000
+  # mock＝預設（check／無節點）；web3＝本機 Anvil／Hardhat（見 contracts/README.md）
+  chain:
+    mode: mock
+    rpc-url: http://127.0.0.1:8545
+    contract-address: ""
+    private-key: ""
+    confirmations: 1
+    asset-symbol: ETH
 
 # Demo JWT — 正式環境改環境變數／KMS
 app:
