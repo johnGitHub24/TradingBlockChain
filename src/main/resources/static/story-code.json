@@ -62,6 +62,40 @@
         "    return ResponseEntity.ok(body);",
         "}"
       ],
+      "cases": [
+        {
+          "title": "同一個 Idempotency-Key 連送：Alice 入金 10,000 USDT（起始 balance 0）",
+          "headers": ["順序", "情境", "Idempotency-Key", "查 key", "實際動作", "回應", "入金後 balance"],
+          "rows": [
+            ["①", "第一次送出", "k1", "沒來過", "真的入金，並存下 k1 的回應", "200，balance 10,000", "10,000"],
+            ["②", "網路逾時，客戶端自動重送", "k1", "來過", "不入金，回放 ① 的回應", "200，balance 10,000（與 ① 相同）", "10,000"],
+            ["③", "手滑連點", "k1", "來過", "不入金，回放 ① 的回應", "200，balance 10,000（與 ① 相同）", "10,000"],
+            ["④", "這次是真的要再入一筆", "k2（換新 key）", "沒來過", "真的入金，並存下 k2 的回應", "200，balance 20,000", "20,000"],
+            ["⑤", "沒帶 header", "（無）", "不查", "真的入金（沒有 key 就沒有防重送）", "200，balance 30,000", "30,000"]
+          ],
+          "emphasis": [1, 2],
+          "note": "重點：② ③ 拿到的回應和 ① 一模一樣，但錢只入了一次。要「再入一筆」就必須換一個新的 key。"
+        },
+        {
+          "title": "失敗不佔用 key：負數金額",
+          "headers": ["順序", "請求", "Idempotency-Key", "結果", "key 是否被記錄"],
+          "rows": [
+            ["①", "入金 −100", "k3", "400 validation failed（amount 必須 ≥ 0.00000001，進入入金流程前就被擋下）", "否：save 沒有被執行"],
+            ["②", "修正後入金 100", "k3", "200，入金成功", "是"]
+          ],
+          "note": "因為只在入金成功之後才存 key，被拒絕的請求不會「卡住」這個 key，修正後可以用同一個 key 再送。"
+        },
+        {
+          "title": "目前的限制（依程式行為推演；並發與跨使用者兩項尚未用測試重現）",
+          "headers": ["情境", "目前行為", "原因與影響"],
+          "rows": [
+            ["同一個 key、但金額不同（k1 先入 10,000，再用 k1 入 50,000）", "回放 10,000 那次的結果，50,000 不會入金", "程式只用 key 比對，不比對請求內容；客戶端誤用同一個 key 時，第二筆會被靜默吞掉"],
+            ["兩個請求幾乎同時送出、key 相同", "可能入金兩次", "「查 key → 入金 → 存 key」是三個獨立交易；兩個請求若都在對方存 key 之前查詢，會各自入金，後存的那一個才因 request_key 唯一約束而失敗（目前沒有專門處理，預期回 500）。上面「依序重送」的案例不受影響"],
+            ["另一位使用者拿到相同的 key（例如 Bob 也送 k1）", "會收到 Alice 那次的回應（含她的帳戶與餘額）", "key 全域唯一、沒有綁定使用者，回放時也不再做帳戶歸屬檢查；所以 key 必須用不可猜的值（例如 UUID），不要用時間戳"]
+          ],
+          "danger": [1, 2]
+        }
+      ],
       "notes": [
         "冪等：網路重送、手滑連點時，同一個 key 只會入金一次，第二次拿到和第一次一樣的回應。",
         "Idempotency-Key 這個 header 是選填（required = false）。",
@@ -91,6 +125,34 @@
         "    return walletService.toResponse(wallet);   // ⑤ 回傳 balance／frozen／可用",
         "}"
       ],
+      "cases": [
+        {
+          "title": "Alice（帳戶 1）入金 10,000 USDT：每一步資料怎麼變（入金前 USDT 錢包 balance 0）",
+          "headers": ["步驟", "程式", "資料變化"],
+          "rows": [
+            ["驗證歸屬", "requireOwnsAccount(1)", "Alice 的憑證對應的帳戶是 1 → 通過（這一步沒有寫入任何資料）"],
+            ["① 改餘額", "wallet.deposit(10,000)", "USDT 錢包 balance：0 → 10,000；frozen 維持 0"],
+            ["② 雙式記帳", "ledgerService.post(...)", "寫入 2 列分錄：Alice USDT +10,000、金庫(0) USDT −10,000（合計 0）；Hash Chain 新增 1 個區塊"],
+            ["③ 稽核", "auditService.record(...)", "audit_logs 新增 1 列：actor = 1、action = DEPOSIT、detail = DEP-… 10000 USDT"],
+            ["④ Outbox", "outboxService.enqueue(...)", "outbox_events 新增 1 列：topic = deposits、published = false（之後由 Relay 定時發布）"],
+            ["⑤ 回傳", "toResponse(wallet)", "balance 10,000／frozen 0／可用 10,000"]
+          ],
+          "emphasis": [5],
+          "note": "①～④ 都在同一個 @Transactional 裡：要嘛這四件事全部成功，要嘛全部沒發生。"
+        },
+        {
+          "title": "失敗時整筆回滾：哪一步失敗，資料會變怎樣",
+          "headers": ["情況", "失敗在哪一步", "結果（Alice 的 USDT 錢包維持入金前的 0）"],
+          "rows": [
+            ["Alice 對 Bob 的帳戶 2 入金", "驗證歸屬", "403 account ownership mismatch；什麼都沒有寫入"],
+            ["accountId 不存在（例如 999）", "驗證歸屬", "400 account not found；什麼都沒有寫入"],
+            ["② 記帳時分錄不平衡（例如程式寫錯）", "② 雙式記帳", "ledger not balanced → ① 已改的 balance 一併回滾；沒有稽核、沒有 Outbox 事件"],
+            ["④ 寫 Outbox 時資料庫出錯", "④ Outbox", "①②③ 全部回滾：沒有餘額變動、沒有分錄、沒有稽核"]
+          ],
+          "danger": [0, 1, 2, 3],
+          "note": "第 3、4 列是程式的設計意圖（同一個交易，例外會讓整筆回滾）；目前沒有針對這兩種故障注入做自動化測試。"
+        }
+      ],
       "notes": [
         "入金不是只改一個數字：餘額、雙式分錄、稽核、Outbox 事件一起在同一個交易裡完成，任何一步失敗全部回滾。",
         "雙式記帳：入金 10,000 USDT 會寫兩列分錄（Alice +10,000、金庫 −10,000），合計 0；不平衡時 post 會丟 ledger not balanced。",
@@ -109,6 +171,42 @@
         "public BigDecimal available() {",
         "    return balance.subtract(frozenBalance);   // 可用餘額 = balance − frozen",
         "}"
+      ],
+      "cases": [
+        {
+          "title": "入金只動 balance：Alice 的 USDT 錢包在一連串事件後的變化",
+          "headers": ["事件", "balance", "frozen", "可用（balance − frozen）"],
+          "rows": [
+            ["開戶後入金 10,000", "10,000", "0", "10,000"],
+            ["下限價買單（0.1 BTC @ 51,000），凍結 5,100", "10,000", "5,100", "4,900"],
+            ["再入金 1,000", "11,000", "5,100", "5,900"],
+            ["買單以 50,000 成交：付 5,000、解凍多凍的 100", "6,000", "0", "6,000"]
+          ],
+          "emphasis": [2],
+          "note": "第 3 列就是 Wallet#deposit：只有 balance 增加 1,000，frozen 不變，所以可用從 4,900 變成 5,900。"
+        },
+        {
+          "title": "不合法的金額會被拒絕",
+          "headers": ["輸入的 amount", "結果", "balance"],
+          "rows": [
+            ["10,000", "通過", "增加 10,000"],
+            ["0", "400：API 層的 DepositRequest（@DecimalMin）先擋；就算繞過，requirePositive 也會丟 amount must be positive", "不變"],
+            ["−100", "同上（避免拿負數入金當扣款）", "不變"],
+            ["null", "400：@NotNull 先擋；繞過的話 requirePositive 一樣拒絕", "不變"]
+          ],
+          "danger": [1, 2, 3],
+          "note": "兩道防線：API 入口驗證請求格式（DepositRequest），實體再驗證一次（Wallet）。這樣即使有別的程式直接呼叫 Wallet#deposit，負數也進不來。"
+        },
+        {
+          "title": "為什麼金額用 BigDecimal、不用 double",
+          "headers": ["運算", "double", "BigDecimal（以字串建立）"],
+          "rows": [
+            ["0.1 + 0.2", "0.30000000000000004", "0.3"],
+            ["0.1 連加 10 次", "0.9999999999999999", "1.0"]
+          ],
+          "emphasis": [0, 1],
+          "note": "錢包欄位精度是 precision 24、scale 8（最多 8 位小數），帳本與餘額都不會出現浮點誤差。"
+        }
       ],
       "notes": [
         "金額用 BigDecimal（資料庫 precision 24、scale 8），不用 double，避免浮點誤差。",
@@ -479,19 +577,56 @@
         "    return saved;",
         "}"
       ],
+      "cases": [
+        {
+          "title": "入金 10,000 USDT（系統金庫＝帳號 0，代表外部資金來源）",
+          "headers": ["帳戶", "資產", "金額", "備註"],
+          "rows": [
+            ["Alice（1）", "USDT", "+10,000", "deposit credit：收進"],
+            ["金庫（0）", "USDT", "−10,000", "treasury debit：系統對外發出這筆資金"],
+            ["USDT 合計", "USDT", "0", "✅ 平衡"]
+          ],
+          "emphasis": [2],
+          "note": "入金後 Alice 錢包 balance = 10,000，與帳本的 +10,000 一致。帳本是錢包之外的第二份紀錄，兩者對得上才代表沒有被竄改。"
+        },
+        {
+          "title": "Alice 以 50,000 買 0.1 BTC、Bob 賣出（成交名目 50,000 × 0.1 = 5,000 USDT）",
+          "headers": ["帳戶", "資產", "金額", "備註"],
+          "rows": [
+            ["Alice", "USDT", "−5,000", "buy pay quote：付出 USDT"],
+            ["Alice", "BTC", "+0.1", "buy receive base：收到 BTC"],
+            ["Bob", "BTC", "−0.1", "sell pay base：付出 BTC"],
+            ["Bob", "USDT", "+5,000", "sell receive quote：收到 USDT"],
+            ["USDT 合計", "USDT", "−5,000 + 5,000 = 0", "✅ 平衡"],
+            ["BTC 合計", "BTC", "+0.1 − 0.1 = 0", "✅ 平衡"]
+          ],
+          "emphasis": [4, 5],
+          "note": "兩種資產各自加總都是 0：Alice 的 USDT 流到 Bob，Bob 的 BTC 流到 Alice，數量一進一出。"
+        },
+        {
+          "title": "會被拒絕的分錄（依資產分組檢查，LEDGER-002）",
+          "headers": ["分錄", "各資產加總", "結果"],
+          "rows": [
+            ["Alice USDT −5,000；Alice BTC +5,000", "USDT −5,000、BTC +5,000（若直接全部相加會是 0）", "拒絕：ledger not balanced for USDT"],
+            ["Alice USDT −5,000；Alice BTC +0.1；Bob BTC −0.1；Bob USDT +4,900（少記了 100）", "USDT −100、BTC 0", "拒絕：ledger not balanced for USDT"],
+            ["只有 1 列分錄", "—", "拒絕：double-entry requires at least two lines"]
+          ],
+          "danger": [0, 1, 2],
+          "note": "被拒絕時整個交易回滾：沒有任何分錄寫入，也沒有新增區塊。"
+        },
+        {
+          "title": "哪些事件需要分錄？（錢真的移動才記）",
+          "headers": ["事件", "錢有沒有離開原帳戶", "帳本分錄"],
+          "rows": [
+            ["Alice 下限價 51,000 的買單，凍結 5,100 USDT", "沒有：只是「保留」，錢還在她的 balance 裡", "無"],
+            ["成交，Alice 付 5,000 USDT 給 Bob", "有", "Alice −5,000／Bob +5,000"],
+            ["解凍多凍的 100 USDT", "沒有：只是回到可用", "無"]
+          ],
+          "emphasis": [1]
+        }
+      ],
       "notes": [
         "【原理】每一筆資產移動都要留下兩列：一列加、一列減，金額相同。程式用正負號表示方向：正數＝帳戶增加，負數＝帳戶減少。同一種資產在所有帳戶的總和永遠是 0，錢不會憑空出現或消失。",
-        "【案例一：入金 10,000 USDT】系統金庫（帳號 0）代表外部資金來源。",
-        "　Alice（1）　USDT　+10,000　deposit credit",
-        "　金庫（0）　USDT　−10,000　treasury debit",
-        "　合計 0 ✅。入金後 Alice 錢包 balance = 10,000，與帳本的 +10,000 一致；帳本是錢包之外的第二份紀錄，兩者對得上才代表沒有被竄改。金庫的 −10,000 表示系統對外發出了這筆資金。",
-        "【案例二：Alice 以 50,000 買 0.1 BTC，Bob 賣出】成交名目 = 50,000 × 0.1 = 5,000 USDT，四列分錄：",
-        "　Alice　USDT　−5,000　buy pay quote（付出 USDT）",
-        "　Alice　BTC　+0.1　　buy receive base（收到 BTC）",
-        "　Bob　　BTC　−0.1　　sell pay base（付出 BTC）",
-        "　Bob　　USDT　+5,000　sell receive quote（收到 USDT）",
-        "　每種資產各自加總：USDT −5,000＋5,000＝0 ✅；BTC +0.1−0.1＝0 ✅。",
-        "【凍結不產生分錄】Alice 下限價 51,000 的買單時凍結 5,100 USDT，只是「保留」，錢還在她的 balance 裡、沒有移動，所以帳本沒有分錄。成交只用掉 5,000，差額 100 只是解凍回到可用，也沒有分錄。只有錢真的從一個帳戶移到另一個帳戶，才需要分錄。",
         "【為什麼要依資產分組】如果把所有列直接相加，「USDT −5,000 ＋ BTC +5,000」加總為 0 會被誤判為平衡，但它代表用 5,000 USDT 換了 5,000 顆 BTC，完全不合理。現在改成每種資產各自加總，這種錯誤會被拒絕（見 LEDGER-002）。",
         "例外會讓交易回滾：分錄一列都不會留下，不會有「記了一半」的帳。",
         "這個服務只有新增分錄的路徑，沒有修改或刪除；要更正帳務，應該追加反向分錄。",
