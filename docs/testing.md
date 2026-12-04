@@ -22,6 +22,8 @@
 | STORY-001 | `StoryCodeMapTest` | — | story-code.json（首頁「▼ 重點程式」展開，9 組全涵蓋）雙向對齊：頁面每個 data-ref／data-peek 都有說明；每筆說明都對得到頁面，且指向真實存在的類別／方法 |
 | AUTH-001 | — | `AuthBolaIntegrationTest#loginJwt` | JWT 登入 |
 | AUTH-002 | — | `AuthBolaIntegrationTest#bolaRejectsForeignDeposit` | BOLA 403 |
+| LEDGER-001 | `DoubleEntryLedgerServiceTest` | — （成交／入金路徑由 ORDER-001、ACCOUNT-001 間接覆蓋） | 雙式記帳：依資產分組平衡後過帳 |
+| LEDGER-002 | `DoubleEntryLedgerServiceTest` | — | 跨資產巧合、單一資產不平衡、列數不足、缺資產 → 整筆拒絕 |
 | OUTBOX-001 | `OutboxRelayTest` | （成交／入金整合路徑寫入 outbox） | Outbox Relay |
 | TRANSFER-001 | `MockChainGatewayTest`（CHAIN-MOCK-001／002） | `OnChainTransferIntegrationTest#transferFlow` | 鏈上入金＋轉帳＋帳本＋verify |
 | TRANSFER-002 | — | `OnChainTransferIntegrationTest#bolaFromAccount` | 不可冒用他人 fromAccountId |
