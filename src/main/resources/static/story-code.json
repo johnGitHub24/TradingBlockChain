@@ -3,6 +3,13 @@
   "snippets": {
     "controller.AccountController#create": {
       "title": "入口只轉手：驗格式 → 呼叫 Service",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/accounts\"]) --> B{\"@Valid 驗證<br/>帳號 3~64 字、密碼 6~72 字\"}",
+        "  B -->|\"格式不對\"| X([\"400：不會進到業務層\"]):::err",
+        "  B -->|\"通過\"| C[\"accountService.create(request)\"]",
+        "  C --> D([\"201 Created + AccountResponse\"]):::ok"
+      ],
       "code": [
         "@PostMapping",
         "@ResponseStatus(HttpStatus.CREATED)            // 成功回 201（不是 200）",
@@ -18,6 +25,20 @@
     },
     "service.AccountService#create": {
       "title": "開戶：三張表同成同敗，並初始化 USDT／BTC 錢包",
+      "flow": [
+        "flowchart TD",
+        "  A([\"create(request)\"]) --> B{\"username 已存在?\"}",
+        "  B -->|\"是\"| X([\"IllegalArgumentException → 400\"]):::err",
+        "  B -->|\"否\"| C[(\"存 users<br/>密碼先 encode 成雜湊\")]:::db",
+        "  subgraph T[\"@Transactional：任何一步丟例外就整筆回滾\"]",
+        "    C --> D[(\"存 accounts\")]:::db",
+        "    D --> E[\"建立 USDT 錢包 (quote)\"]",
+        "    E --> F[\"建立 BTC 錢包 (base)\"]",
+        "    F --> G[\"appendBlock 上鏈 OPEN_ACCOUNT\"]",
+        "    G --> H[\"audit ACCOUNT_CREATE\"]",
+        "  end",
+        "  H --> I([\"回傳 AccountResponse\"]):::ok"
+      ],
       "code": [
         "@Transactional   // users、accounts、wallets 同成同敗：任何一步丟例外就整筆回滾",
         "public AccountResponse create(CreateAccountRequest request) {",
@@ -47,6 +68,16 @@
     },
     "controller.WalletController#deposit": {
       "title": "冪等入口：同一個 Idempotency-Key 只入金一次",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/wallets/deposit<br/>可帶 Idempotency-Key\"]) --> B[\"idempotencyService.find(key)\"]",
+        "  B --> C{\"這個 key 處理過?\"}",
+        "  C -->|\"是\"| D([\"回放上次的狀態碼與回應<br/>不再入金\"]):::ok",
+        "  C -->|\"否\"| E[\"depositService.deposit(request)\"]",
+        "  E -->|\"丟例外\"| X([\"不記錄 key，回錯誤\"]):::err",
+        "  E --> F[\"idempotencyService.save(key, 200, body)\"]",
+        "  F --> G([\"200 OK + WalletResponse\"]):::ok"
+      ],
       "code": [
         "@PostMapping(\"/deposit\")",
         "public ResponseEntity<WalletResponse> deposit(",
@@ -65,35 +96,123 @@
       "cases": [
         {
           "title": "同一個 Idempotency-Key 連送：Alice 入金 10,000 USDT（起始 balance 0）",
-          "headers": ["順序", "情境", "Idempotency-Key", "查 key", "實際動作", "回應", "入金後 balance"],
-          "rows": [
-            ["①", "第一次送出", "k1", "沒來過", "真的入金，並存下 k1 的回應", "200，balance 10,000", "10,000"],
-            ["②", "網路逾時，客戶端自動重送", "k1", "來過", "不入金，回放 ① 的回應", "200，balance 10,000（與 ① 相同）", "10,000"],
-            ["③", "手滑連點", "k1", "來過", "不入金，回放 ① 的回應", "200，balance 10,000（與 ① 相同）", "10,000"],
-            ["④", "這次是真的要再入一筆", "k2（換新 key）", "沒來過", "真的入金，並存下 k2 的回應", "200，balance 20,000", "20,000"],
-            ["⑤", "沒帶 header", "（無）", "不查", "真的入金（沒有 key 就沒有防重送）", "200，balance 30,000", "30,000"]
+          "headers": [
+            "順序",
+            "情境",
+            "Idempotency-Key",
+            "查 key",
+            "實際動作",
+            "回應",
+            "入金後 balance"
           ],
-          "emphasis": [1, 2],
+          "rows": [
+            [
+              "①",
+              "第一次送出",
+              "k1",
+              "沒來過",
+              "真的入金，並存下 k1 的回應",
+              "200，balance 10,000",
+              "10,000"
+            ],
+            [
+              "②",
+              "網路逾時，客戶端自動重送",
+              "k1",
+              "來過",
+              "不入金，回放 ① 的回應",
+              "200，balance 10,000（與 ① 相同）",
+              "10,000"
+            ],
+            [
+              "③",
+              "手滑連點",
+              "k1",
+              "來過",
+              "不入金，回放 ① 的回應",
+              "200，balance 10,000（與 ① 相同）",
+              "10,000"
+            ],
+            [
+              "④",
+              "這次是真的要再入一筆",
+              "k2（換新 key）",
+              "沒來過",
+              "真的入金，並存下 k2 的回應",
+              "200，balance 20,000",
+              "20,000"
+            ],
+            [
+              "⑤",
+              "沒帶 header",
+              "（無）",
+              "不查",
+              "真的入金（沒有 key 就沒有防重送）",
+              "200，balance 30,000",
+              "30,000"
+            ]
+          ],
+          "emphasis": [
+            1,
+            2
+          ],
           "note": "重點：② ③ 拿到的回應和 ① 一模一樣，但錢只入了一次。要「再入一筆」就必須換一個新的 key。"
         },
         {
           "title": "失敗不佔用 key：負數金額",
-          "headers": ["順序", "請求", "Idempotency-Key", "結果", "key 是否被記錄"],
+          "headers": [
+            "順序",
+            "請求",
+            "Idempotency-Key",
+            "結果",
+            "key 是否被記錄"
+          ],
           "rows": [
-            ["①", "入金 −100", "k3", "400 validation failed（amount 必須 ≥ 0.00000001，進入入金流程前就被擋下）", "否：save 沒有被執行"],
-            ["②", "修正後入金 100", "k3", "200，入金成功", "是"]
+            [
+              "①",
+              "入金 −100",
+              "k3",
+              "400 validation failed（amount 必須 ≥ 0.00000001，進入入金流程前就被擋下）",
+              "否：save 沒有被執行"
+            ],
+            [
+              "②",
+              "修正後入金 100",
+              "k3",
+              "200，入金成功",
+              "是"
+            ]
           ],
           "note": "因為只在入金成功之後才存 key，被拒絕的請求不會「卡住」這個 key，修正後可以用同一個 key 再送。"
         },
         {
           "title": "目前的限制（依程式行為推演；並發與跨使用者兩項尚未用測試重現）",
-          "headers": ["情境", "目前行為", "原因與影響"],
-          "rows": [
-            ["同一個 key、但金額不同（k1 先入 10,000，再用 k1 入 50,000）", "回放 10,000 那次的結果，50,000 不會入金", "程式只用 key 比對，不比對請求內容；客戶端誤用同一個 key 時，第二筆會被靜默吞掉"],
-            ["兩個請求幾乎同時送出、key 相同", "可能入金兩次", "「查 key → 入金 → 存 key」是三個獨立交易；兩個請求若都在對方存 key 之前查詢，會各自入金，後存的那一個才因 request_key 唯一約束而失敗（目前沒有專門處理，預期回 500）。上面「依序重送」的案例不受影響"],
-            ["另一位使用者拿到相同的 key（例如 Bob 也送 k1）", "會收到 Alice 那次的回應（含她的帳戶與餘額）", "key 全域唯一、沒有綁定使用者，回放時也不再做帳戶歸屬檢查；所以 key 必須用不可猜的值（例如 UUID），不要用時間戳"]
+          "headers": [
+            "情境",
+            "目前行為",
+            "原因與影響"
           ],
-          "danger": [1, 2]
+          "rows": [
+            [
+              "同一個 key、但金額不同（k1 先入 10,000，再用 k1 入 50,000）",
+              "回放 10,000 那次的結果，50,000 不會入金",
+              "程式只用 key 比對，不比對請求內容；客戶端誤用同一個 key 時，第二筆會被靜默吞掉"
+            ],
+            [
+              "兩個請求幾乎同時送出、key 相同",
+              "可能入金兩次",
+              "「查 key → 入金 → 存 key」是三個獨立交易；兩個請求若都在對方存 key 之前查詢，會各自入金，後存的那一個才因 request_key 唯一約束而失敗（目前沒有專門處理，預期回 500）。上面「依序重送」的案例不受影響"
+            ],
+            [
+              "另一位使用者拿到相同的 key（例如 Bob 也送 k1）",
+              "會收到 Alice 那次的回應（含她的帳戶與餘額）",
+              "key 全域唯一、沒有綁定使用者，回放時也不再做帳戶歸屬檢查；所以 key 必須用不可猜的值（例如 UUID），不要用時間戳"
+            ]
+          ],
+          "danger": [
+            1,
+            2
+          ]
         }
       ],
       "notes": [
@@ -104,6 +223,22 @@
     },
     "service.DepositService#deposit": {
       "title": "入金：改餘額＋雙式記帳＋稽核＋Outbox，同一個交易",
+      "flow": [
+        "flowchart TD",
+        "  A([\"deposit(request)\"]) --> B{\"requireOwnsAccount<br/>是自己的帳戶?\"}",
+        "  B -->|\"否\"| X1([\"401 / 403\"]):::err",
+        "  B -->|\"是\"| C{\"帳戶存在?\"}",
+        "  C -->|\"否\"| X2([\"400 account not found\"]):::err",
+        "  C -->|\"是\"| D[\"取錢包 getOrCreate\"]",
+        "  subgraph T[\"@Transactional：同成同敗\"]",
+        "    D --> E[\"wallet.deposit(amount)<br/>只增加 balance\"]",
+        "    E --> F[(\"save wallet\")]:::db",
+        "    F --> G[\"ledger.post 兩列<br/>帳戶 + / 系統金庫 −\"]",
+        "    G --> H[\"audit 稽核\"]",
+        "    H --> I[\"outbox.enqueue deposits\"]",
+        "  end",
+        "  I --> J([\"回傳 WalletResponse<br/>balance / frozen / 可用\"]):::ok"
+      ],
       "code": [
         "@Transactional   // 改餘額、記帳、稽核、Outbox 同成同敗",
         "public WalletResponse deposit(DepositRequest request) {",
@@ -128,28 +263,83 @@
       "cases": [
         {
           "title": "Alice（帳戶 1）入金 10,000 USDT：每一步資料怎麼變（入金前 USDT 錢包 balance 0）",
-          "headers": ["步驟", "程式", "資料變化"],
-          "rows": [
-            ["驗證歸屬", "requireOwnsAccount(1)", "Alice 的憑證對應的帳戶是 1 → 通過（這一步沒有寫入任何資料）"],
-            ["① 改餘額", "wallet.deposit(10,000)", "USDT 錢包 balance：0 → 10,000；frozen 維持 0"],
-            ["② 雙式記帳", "ledgerService.post(...)", "寫入 2 列分錄：Alice USDT +10,000、金庫(0) USDT −10,000（合計 0）；Hash Chain 新增 1 個區塊"],
-            ["③ 稽核", "auditService.record(...)", "audit_logs 新增 1 列：actor = 1、action = DEPOSIT、detail = DEP-… 10000 USDT"],
-            ["④ Outbox", "outboxService.enqueue(...)", "outbox_events 新增 1 列：topic = deposits、published = false（之後由 Relay 定時發布）"],
-            ["⑤ 回傳", "toResponse(wallet)", "balance 10,000／frozen 0／可用 10,000"]
+          "headers": [
+            "步驟",
+            "程式",
+            "資料變化"
           ],
-          "emphasis": [5],
+          "rows": [
+            [
+              "驗證歸屬",
+              "requireOwnsAccount(1)",
+              "Alice 的憑證對應的帳戶是 1 → 通過（這一步沒有寫入任何資料）"
+            ],
+            [
+              "① 改餘額",
+              "wallet.deposit(10,000)",
+              "USDT 錢包 balance：0 → 10,000；frozen 維持 0"
+            ],
+            [
+              "② 雙式記帳",
+              "ledgerService.post(...)",
+              "寫入 2 列分錄：Alice USDT +10,000、金庫(0) USDT −10,000（合計 0）；Hash Chain 新增 1 個區塊"
+            ],
+            [
+              "③ 稽核",
+              "auditService.record(...)",
+              "audit_logs 新增 1 列：actor = 1、action = DEPOSIT、detail = DEP-… 10000 USDT"
+            ],
+            [
+              "④ Outbox",
+              "outboxService.enqueue(...)",
+              "outbox_events 新增 1 列：topic = deposits、published = false（之後由 Relay 定時發布）"
+            ],
+            [
+              "⑤ 回傳",
+              "toResponse(wallet)",
+              "balance 10,000／frozen 0／可用 10,000"
+            ]
+          ],
+          "emphasis": [
+            5
+          ],
           "note": "①～④ 都在同一個 @Transactional 裡：要嘛這四件事全部成功，要嘛全部沒發生。"
         },
         {
           "title": "失敗時整筆回滾：哪一步失敗，資料會變怎樣",
-          "headers": ["情況", "失敗在哪一步", "結果（Alice 的 USDT 錢包維持入金前的 0）"],
-          "rows": [
-            ["Alice 對 Bob 的帳戶 2 入金", "驗證歸屬", "403 account ownership mismatch；什麼都沒有寫入"],
-            ["accountId 不存在（例如 999）", "驗證歸屬", "400 account not found；什麼都沒有寫入"],
-            ["② 記帳時分錄不平衡（例如程式寫錯）", "② 雙式記帳", "ledger not balanced → ① 已改的 balance 一併回滾；沒有稽核、沒有 Outbox 事件"],
-            ["④ 寫 Outbox 時資料庫出錯", "④ Outbox", "①②③ 全部回滾：沒有餘額變動、沒有分錄、沒有稽核"]
+          "headers": [
+            "情況",
+            "失敗在哪一步",
+            "結果（Alice 的 USDT 錢包維持入金前的 0）"
           ],
-          "danger": [0, 1, 2, 3],
+          "rows": [
+            [
+              "Alice 對 Bob 的帳戶 2 入金",
+              "驗證歸屬",
+              "403 account ownership mismatch；什麼都沒有寫入"
+            ],
+            [
+              "accountId 不存在（例如 999）",
+              "驗證歸屬",
+              "400 account not found；什麼都沒有寫入"
+            ],
+            [
+              "② 記帳時分錄不平衡（例如程式寫錯）",
+              "② 雙式記帳",
+              "ledger not balanced → ① 已改的 balance 一併回滾；沒有稽核、沒有 Outbox 事件"
+            ],
+            [
+              "④ 寫 Outbox 時資料庫出錯",
+              "④ Outbox",
+              "①②③ 全部回滾：沒有餘額變動、沒有分錄、沒有稽核"
+            ]
+          ],
+          "danger": [
+            0,
+            1,
+            2,
+            3
+          ],
           "note": "第 3、4 列是程式的設計意圖（同一個交易，例外會讓整筆回滾）；目前沒有針對這兩種故障注入做自動化測試。"
         }
       ],
@@ -162,6 +352,13 @@
     },
     "domain.Wallet#deposit": {
       "title": "入金規則寫在實體裡：只增加 balance",
+      "flow": [
+        "flowchart TD",
+        "  A([\"deposit(amount)\"]) --> B{\"amount 為 null、0 或負數?\"}",
+        "  B -->|\"是\"| X([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"否\"| C[\"balance = balance + amount<br/>frozen 不變\"]:::ok",
+        "  C --> D([\"available = balance − frozen\"])"
+      ],
       "code": [
         "public void deposit(BigDecimal amount) {",
         "    requirePositive(amount);                  // null、0、負數一律拒絕（避免拿負數入金當扣款）",
@@ -175,36 +372,102 @@
       "cases": [
         {
           "title": "入金只動 balance：Alice 的 USDT 錢包在一連串事件後的變化",
-          "headers": ["事件", "balance", "frozen", "可用（balance − frozen）"],
-          "rows": [
-            ["開戶後入金 10,000", "10,000", "0", "10,000"],
-            ["下限價買單（0.1 BTC @ 51,000），凍結 5,100", "10,000", "5,100", "4,900"],
-            ["再入金 1,000", "11,000", "5,100", "5,900"],
-            ["買單以 50,000 成交：付 5,000、解凍多凍的 100", "6,000", "0", "6,000"]
+          "headers": [
+            "事件",
+            "balance",
+            "frozen",
+            "可用（balance − frozen）"
           ],
-          "emphasis": [2],
+          "rows": [
+            [
+              "開戶後入金 10,000",
+              "10,000",
+              "0",
+              "10,000"
+            ],
+            [
+              "下限價買單（0.1 BTC @ 51,000），凍結 5,100",
+              "10,000",
+              "5,100",
+              "4,900"
+            ],
+            [
+              "再入金 1,000",
+              "11,000",
+              "5,100",
+              "5,900"
+            ],
+            [
+              "買單以 50,000 成交：付 5,000、解凍多凍的 100",
+              "6,000",
+              "0",
+              "6,000"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
           "note": "第 3 列就是 Wallet#deposit：只有 balance 增加 1,000，frozen 不變，所以可用從 4,900 變成 5,900。"
         },
         {
           "title": "不合法的金額會被拒絕",
-          "headers": ["輸入的 amount", "結果", "balance"],
-          "rows": [
-            ["10,000", "通過", "增加 10,000"],
-            ["0", "400：API 層的 DepositRequest（@DecimalMin）先擋；就算繞過，requirePositive 也會丟 amount must be positive", "不變"],
-            ["−100", "同上（避免拿負數入金當扣款）", "不變"],
-            ["null", "400：@NotNull 先擋；繞過的話 requirePositive 一樣拒絕", "不變"]
+          "headers": [
+            "輸入的 amount",
+            "結果",
+            "balance"
           ],
-          "danger": [1, 2, 3],
+          "rows": [
+            [
+              "10,000",
+              "通過",
+              "增加 10,000"
+            ],
+            [
+              "0",
+              "400：API 層的 DepositRequest（@DecimalMin）先擋；就算繞過，requirePositive 也會丟 amount must be positive",
+              "不變"
+            ],
+            [
+              "−100",
+              "同上（避免拿負數入金當扣款）",
+              "不變"
+            ],
+            [
+              "null",
+              "400：@NotNull 先擋；繞過的話 requirePositive 一樣拒絕",
+              "不變"
+            ]
+          ],
+          "danger": [
+            1,
+            2,
+            3
+          ],
           "note": "兩道防線：API 入口驗證請求格式（DepositRequest），實體再驗證一次（Wallet）。這樣即使有別的程式直接呼叫 Wallet#deposit，負數也進不來。"
         },
         {
           "title": "為什麼金額用 BigDecimal、不用 double",
-          "headers": ["運算", "double", "BigDecimal（以字串建立）"],
-          "rows": [
-            ["0.1 + 0.2", "0.30000000000000004", "0.3"],
-            ["0.1 連加 10 次", "0.9999999999999999", "1.0"]
+          "headers": [
+            "運算",
+            "double",
+            "BigDecimal（以字串建立）"
           ],
-          "emphasis": [0, 1],
+          "rows": [
+            [
+              "0.1 + 0.2",
+              "0.30000000000000004",
+              "0.3"
+            ],
+            [
+              "0.1 連加 10 次",
+              "0.9999999999999999",
+              "1.0"
+            ]
+          ],
+          "emphasis": [
+            0,
+            1
+          ],
           "note": "錢包欄位精度是 precision 24、scale 8（最多 8 位小數），帳本與餘額都不會出現浮點誤差。"
         }
       ],
@@ -216,6 +479,22 @@
     },
     "service.OrderService#place": {
       "title": "下單流程編排：風控 → 凍結 → 存單 → 上鏈 → 撮合",
+      "flow": [
+        "flowchart TD",
+        "  A([\"place(request)\"]) --> B[\"requireOwnsAccount<br/>只能替自己的帳戶下單\"]",
+        "  B --> C[\"riskService.validateAndFreezeSpec<br/>算出該凍什麼、凍多少\"]",
+        "  C -->|\"風控不通過\"| X1([\"丟例外 → 400<br/>還沒凍任何錢\"]):::err",
+        "  C --> D",
+        "  subgraph T[\"@Transactional：凍結、存單、上鏈、撮合同成同敗\"]",
+        "    D[\"walletService.freeze\"] --> E[(\"save TradeOrder\")]:::db",
+        "    E --> F[\"appendBlock 上鏈留痕\"]",
+        "    F --> G[\"matchingEngine.match(order)\"]",
+        "    G --> H[\"orderBookCache.evict(symbol)\"]",
+        "    H --> I[\"audit ORDER_PLACE\"]",
+        "  end",
+        "  D -->|\"可用不足\"| X2([\"丟例外 → 整筆回滾\"]):::err",
+        "  I --> J([\"回傳 OrderResponse\"]):::ok"
+      ],
       "code": [
         "@Transactional   // 凍結、存單、上鏈、撮合同成同敗",
         "public OrderResponse place(PlaceOrderRequest request) {",
@@ -240,6 +519,23 @@
     },
     "service.RiskService#validateAndFreezeSpec": {
       "title": "風控：逐關檢查，並決定「凍什麼、凍多少」",
+      "flow": [
+        "flowchart TD",
+        "  A([\"validateAndFreezeSpec\"]) --> B{\"帳戶 ACTIVE?\"}",
+        "  B -->|\"否\"| X([\"IllegalArgumentException → 400\"]):::err",
+        "  B -->|\"是\"| C{\"數量 ≥ 最小量?\"}",
+        "  C -->|\"否\"| X",
+        "  C -->|\"是\"| D[\"名目金額 = 價 × 量<br/>取 8 位小數\"]",
+        "  D --> E{\"名目 ≤ 風控上限?\"}",
+        "  E -->|\"否\"| X",
+        "  E -->|\"是\"| F{\"買單還是賣單?\"}",
+        "  F -->|\"BUY\"| G{\"USDT 可用 ≥ 名目?\"}",
+        "  G -->|\"否\"| X",
+        "  G -->|\"是\"| R1([\"FreezeSpec: 凍 USDT，數量 = 名目\"]):::ok",
+        "  F -->|\"SELL\"| H{\"BTC 可用 ≥ 數量?\"}",
+        "  H -->|\"否\"| X",
+        "  H -->|\"是\"| R2([\"FreezeSpec: 凍 BTC，數量 = 委託量\"]):::ok"
+      ],
       "code": [
         "@Transactional(readOnly = true)   // 只判斷、不改資料",
         "public FreezeSpec validateAndFreezeSpec(Long accountId, String symbol, OrderSide side,",
@@ -267,6 +563,14 @@
     },
     "service.WalletService#freeze": {
       "title": "凍結的 Service：取錢包 → 交給實體 → 存檔",
+      "flow": [
+        "flowchart TD",
+        "  A([\"freeze(accountId, asset, amount)\"]) --> B[\"getOrCreate 取得錢包\"]",
+        "  B --> C[\"wallet.freeze(amount)<br/>規則交給實體\"]",
+        "  C -->|\"可用不足\"| X([\"IllegalArgumentException\"]):::err",
+        "  C --> D[(\"walletRepository.save<br/>@Version 把關併發\")]:::db",
+        "  D --> E([\"完成\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public void freeze(Long accountId, String asset, BigDecimal amount) {",
@@ -282,6 +586,14 @@
     },
     "domain.Wallet#freeze": {
       "title": "凍結的最後一道防線：可用不足就拒絕",
+      "flow": [
+        "flowchart TD",
+        "  A([\"freeze(amount)\"]) --> B{\"amount > 0?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C{\"available ≥ amount?<br/>用可用比，不是 balance\"}",
+        "  C -->|\"否\"| X2([\"insufficient available balance\"]):::err",
+        "  C -->|\"是\"| D[\"frozen = frozen + amount<br/>balance 不變\"]:::ok"
+      ],
       "code": [
         "public void freeze(BigDecimal amount) {",
         "    requirePositive(amount);",
@@ -299,6 +611,22 @@
     },
     "matching.MatchingEngine#match": {
       "title": "撮合主迴圈：找對手 → 排序 → 逐筆成交",
+      "flow": [
+        "flowchart TD",
+        "  A([\"match(incoming)\"]) --> B[\"決定對手方向<br/>BUY 找 SELL、SELL 找 BUY\"]",
+        "  B --> C[(\"撈簿上 OPEN / PARTIALLY_FILLED 的對手單\")]:::db",
+        "  C --> D[\"依 價格優先、時間優先 排序\"]",
+        "  D --> E{\"還有下一個 maker?\"}",
+        "  E -->|\"否\"| Z",
+        "  E -->|\"是\"| F{\"新單還能掛簿<br/>且還有剩餘量?\"}",
+        "  F -->|\"否\"| Z",
+        "  F -->|\"是\"| G{\"買價 ≥ 賣價?<br/>pricesCross\"}",
+        "  G -->|\"否：最好的對手都談不攏\"| Z",
+        "  G -->|\"是\"| H[\"qty = min(新單剩餘, maker 剩餘)<br/>成交價 = maker 的價格\"]",
+        "  H --> I[\"settle(buy, sell, price, qty)\"]",
+        "  I --> E",
+        "  Z[\"save(incoming)\"] --> R([\"回傳 trades\"]):::ok"
+      ],
       "code": [
         "@Transactional   // 撮合、錢包、帳本、Outbox 同成同敗",
         "public List<Trade> match(TradeOrder incoming) {",
@@ -333,6 +661,16 @@
     },
     "matching.PriceTimePriority#restingComparator": {
       "title": "排序規則：價格優先、同價時間優先",
+      "flow": [
+        "flowchart TD",
+        "  A([\"restingComparator(incomingSide)\"]) --> B{\"新單是買還是賣?\"}",
+        "  B -->|\"BUY：對手是賣單\"| C[\"賣價低的優先\"]",
+        "  B -->|\"SELL：對手是買單\"| D[\"買價高的優先\"]",
+        "  C --> E[\"同價：createdAt 早的優先<br/>時間優先\"]",
+        "  D --> E",
+        "  E --> F[\"再相同：id 小的優先<br/>讓結果穩定\"]",
+        "  F --> R([\"回傳 Comparator\"]):::ok"
+      ],
       "code": [
         "public static Comparator<TradeOrder> restingComparator(OrderSide incomingSide) {",
         "    if (incomingSide == OrderSide.BUY) {      // 新單是買 → 簿上對手是賣單",
@@ -355,6 +693,12 @@
     },
     "matching.PriceTimePriority#pricesCross": {
       "title": "價格交叉：買價 ≥ 賣價才能成交",
+      "flow": [
+        "flowchart TD",
+        "  A([\"pricesCross(buy, sell)\"]) --> B{\"買價 ≥ 賣價?\"}",
+        "  B -->|\"是\"| T([\"true：雙方條件都滿足，可成交\"]):::ok",
+        "  B -->|\"否\"| F([\"false：撮合迴圈停止\"]):::err"
+      ],
       "code": [
         "public static boolean pricesCross(TradeOrder buy, TradeOrder sell) {",
         "    return buy.getPrice().compareTo(sell.getPrice()) >= 0;   // 買價 ≥ 賣價 → 雙方的條件都滿足",
@@ -368,6 +712,22 @@
     },
     "matching.MatchingEngine#settle": {
       "title": "結算一筆成交：改兩邊錢包、記成交、記帳、發通知",
+      "flow": [
+        "flowchart TD",
+        "  A([\"settle(buy, sell, price, qty)\"]) --> B[\"兩張單各自 applyFill(qty)<br/>更新成交量與狀態\"]",
+        "  B --> C[\"notional = 成交價 × 量<br/>reserved = 買方限價 × 量\"]",
+        "  C --> D[\"買方 USDT consumeFrozen(notional)\"]",
+        "  D --> E{\"reserved > notional?\"}",
+        "  E -->|\"是：限價比成交價高\"| F[\"buyQuote.unfreeze(差額)<br/>多凍的退回可用\"]",
+        "  E -->|\"否\"| G",
+        "  F --> G[\"買方 BTC credit(qty)\"]",
+        "  G --> H[\"賣方 BTC consumeFrozen(qty)\"]",
+        "  H --> I[\"賣方 USDT credit(notional)\"]",
+        "  I --> J[(\"save Trade 成交紀錄\")]:::db",
+        "  J --> K[\"ledger.post 四列<br/>買方付 USDT 收 BTC、賣方付 BTC 收 USDT<br/>合計為 0\"]",
+        "  K --> L[\"outbox.enqueue trades\"]",
+        "  L --> R([\"回傳 Trade\"]):::ok"
+      ],
       "code": [
         "private Trade settle(TradeOrder buy, TradeOrder sell, BigDecimal price, BigDecimal quantity) {",
         "    buy.applyFill(quantity);     // ① 兩張單各自記錄成交量，並更新狀態",
@@ -406,6 +766,15 @@
     },
     "domain.Wallet#consumeFrozen": {
       "title": "成交付款：同時扣凍結與餘額",
+      "flow": [
+        "flowchart TD",
+        "  A([\"consumeFrozen(amount)\"]) --> B{\"amount > 0?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C{\"frozen ≥ amount<br/>且 balance ≥ amount?\"}",
+        "  C -->|\"否：帳務不一致\"| X2([\"IllegalStateException\"]):::err",
+        "  C -->|\"是\"| D[\"frozen = frozen − amount\"]",
+        "  D --> E[\"balance = balance − amount<br/>錢真的付出去了\"]:::ok"
+      ],
       "code": [
         "public void consumeFrozen(BigDecimal amount) {",
         "    requirePositive(amount);",
@@ -424,6 +793,15 @@
     },
     "domain.Wallet#unfreeze": {
       "title": "解凍：只減 frozen，錢回到可用",
+      "flow": [
+        "flowchart TD",
+        "  A([\"unfreeze(amount)\"]) --> B{\"amount > 0?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C{\"frozen ≥ amount?\"}",
+        "  C -->|\"否：不能解凍比凍結還多\"| X2([\"IllegalStateException\"]):::err",
+        "  C -->|\"是\"| D[\"frozen = frozen − amount<br/>balance 不變\"]",
+        "  D --> E([\"可用餘額增加\"]):::ok"
+      ],
       "code": [
         "public void unfreeze(BigDecimal amount) {",
         "    requirePositive(amount);",
@@ -440,6 +818,13 @@
     },
     "domain.Wallet#credit": {
       "title": "成交收款：直接加到 balance",
+      "flow": [
+        "flowchart TD",
+        "  A([\"credit(amount)\"]) --> B{\"amount > 0?\"}",
+        "  B -->|\"否\"| X([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C[\"balance = balance + amount\"]:::ok",
+        "  C --> D([\"成交收到的資產立刻可用\"])"
+      ],
       "code": [
         "public void credit(BigDecimal amount) {",
         "    requirePositive(amount);",
@@ -454,6 +839,17 @@
     },
     "domain.TradeOrder#applyFill": {
       "title": "套用成交量：狀態由數量推導",
+      "flow": [
+        "flowchart TD",
+        "  A([\"applyFill(fillQty)\"]) --> B{\"fillQty > 0?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C{\"fillQty ≤ 剩餘量?\"}",
+        "  C -->|\"否\"| X2([\"IllegalStateException<br/>不能成交超過剩餘\"]):::err",
+        "  C -->|\"是\"| D[\"filledQuantity += fillQty\"]",
+        "  D --> E{\"剩餘量 = 0?\"}",
+        "  E -->|\"是\"| F([\"status = FILLED\"]):::ok",
+        "  E -->|\"否\"| G([\"status = PARTIALLY_FILLED<br/>留在簿上繼續等\"]):::ok"
+      ],
       "code": [
         "public void applyFill(BigDecimal fillQty) {",
         "    if (fillQty == null || fillQty.signum() <= 0) throw new IllegalArgumentException(\"fillQty must be positive\");",
@@ -478,6 +874,11 @@
     },
     "controller.OrderController#cancel": {
       "title": "取消入口：只轉手",
+      "flow": [
+        "flowchart TD",
+        "  A([\"DELETE /api/orders/id\"]) --> B[\"orderService.cancel(id)<br/>歸屬檢查與業務都在 Service\"]",
+        "  B --> C([\"200 + OrderResponse\"]):::ok"
+      ],
       "code": [
         "@DeleteMapping(\"/{id}\")",
         "public OrderResponse cancel(@PathVariable Long id) {",
@@ -491,6 +892,26 @@
     },
     "service.OrderService#cancel": {
       "title": "取消委託：改狀態 → 解凍剩餘 → 上鏈 → 稽核",
+      "flow": [
+        "flowchart TD",
+        "  A([\"cancel(orderId)\"]) --> B{\"找得到訂單?\"}",
+        "  B -->|\"否\"| X1([\"400 order not found\"]):::err",
+        "  B -->|\"是\"| C[\"requireOwnsAccount<br/>只能取消自己的單\"]",
+        "  C --> D[\"remaining = order.remaining()<br/>先記下剩餘量\"]",
+        "  D --> E[\"order.cancel()<br/>狀態 → CANCELLED\"]",
+        "  E -->|\"已 FILLED 或 CANCELLED\"| X2([\"IllegalStateException\"]):::err",
+        "  E --> F[(\"save order\")]:::db",
+        "  F --> G{\"remaining > 0?\"}",
+        "  G -->|\"否\"| K",
+        "  G -->|\"是\"| H{\"買單?\"}",
+        "  H -->|\"BUY\"| I[\"unfreeze USDT<br/>價 × 剩餘量\"]",
+        "  H -->|\"SELL\"| J[\"unfreeze BTC<br/>剩餘量\"]",
+        "  I --> K[\"appendBlock CANCEL\"]",
+        "  J --> K",
+        "  K --> L[\"orderBookCache.evict\"]",
+        "  L --> M[\"audit ORDER_CANCEL\"]",
+        "  M --> R([\"回傳 OrderResponse\"]):::ok"
+      ],
       "code": [
         "@Transactional   // 改狀態、解凍、上鏈同成同敗",
         "public OrderResponse cancel(Long orderId) {",
@@ -523,6 +944,12 @@
     },
     "domain.TradeOrder#cancel": {
       "title": "訂單狀態機的守門：只有未完成的單能取消",
+      "flow": [
+        "flowchart TD",
+        "  A([\"cancel()\"]) --> B{\"status 是 FILLED 或 CANCELLED?\"}",
+        "  B -->|\"是\"| X([\"IllegalStateException<br/>cannot cancel order in status\"]):::err",
+        "  B -->|\"否：OPEN 或 PARTIALLY_FILLED\"| C[\"status = CANCELLED\"]:::ok"
+      ],
       "code": [
         "public void cancel() {",
         "    if (status == OrderStatus.FILLED || status == OrderStatus.CANCELLED) {",
@@ -539,6 +966,14 @@
     },
     "service.WalletService#unfreeze": {
       "title": "解凍的 Service：取錢包 → 交給實體 → 存檔",
+      "flow": [
+        "flowchart TD",
+        "  A([\"unfreeze(accountId, asset, amount)\"]) --> B[\"getOrCreate 取得錢包\"]",
+        "  B --> C[\"wallet.unfreeze(amount)<br/>規則在實體：不能解凍超過已凍結\"]",
+        "  C -->|\"超過已凍結\"| X([\"IllegalStateException\"]):::err",
+        "  C --> D[(\"walletRepository.save\")]:::db",
+        "  D --> E([\"完成\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public void unfreeze(Long accountId, String asset, BigDecimal amount) {",
@@ -554,6 +989,17 @@
     },
     "service.DoubleEntryLedgerService#post": {
       "title": "雙式記帳：同一資產的分錄加總必須為 0（依資產分組檢查）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"post(lines, referenceId, chainSummary)\"]) --> B{\"至少兩列?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException<br/>double-entry requires at least two lines\"]):::err",
+        "  B -->|\"是\"| C[\"依資產分組加總 sumByAsset<br/>USDT 與 BTC 不混在一起相加\"]",
+        "  C --> D{\"每一種資產的加總 = 0?\"}",
+        "  D -->|\"否\"| X2([\"IllegalStateException ledger not balanced<br/>整筆回滾\"]):::err",
+        "  D -->|\"是\"| E[(\"逐列 save LedgerEntry\")]:::db",
+        "  E --> F[\"appendBlock(chainSummary)<br/>分錄寫完才加區塊\"]",
+        "  F --> R([\"回傳 saved 分錄\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public List<LedgerEntry> post(List<LedgerLineDraft> lines, String referenceId, String chainSummary) {",
@@ -580,49 +1026,147 @@
       "cases": [
         {
           "title": "入金 10,000 USDT（系統金庫＝帳號 0，代表外部資金來源）",
-          "headers": ["帳戶", "資產", "金額", "備註"],
-          "rows": [
-            ["Alice（1）", "USDT", "+10,000", "deposit credit：收進"],
-            ["金庫（0）", "USDT", "−10,000", "treasury debit：系統對外發出這筆資金"],
-            ["USDT 合計", "USDT", "0", "✅ 平衡"]
+          "headers": [
+            "帳戶",
+            "資產",
+            "金額",
+            "備註"
           ],
-          "emphasis": [2],
+          "rows": [
+            [
+              "Alice（1）",
+              "USDT",
+              "+10,000",
+              "deposit credit：收進"
+            ],
+            [
+              "金庫（0）",
+              "USDT",
+              "−10,000",
+              "treasury debit：系統對外發出這筆資金"
+            ],
+            [
+              "USDT 合計",
+              "USDT",
+              "0",
+              "✅ 平衡"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
           "note": "入金後 Alice 錢包 balance = 10,000，與帳本的 +10,000 一致。帳本是錢包之外的第二份紀錄，兩者對得上才代表沒有被竄改。"
         },
         {
           "title": "Alice 以 50,000 買 0.1 BTC、Bob 賣出（成交名目 50,000 × 0.1 = 5,000 USDT）",
-          "headers": ["帳戶", "資產", "金額", "備註"],
-          "rows": [
-            ["Alice", "USDT", "−5,000", "buy pay quote：付出 USDT"],
-            ["Alice", "BTC", "+0.1", "buy receive base：收到 BTC"],
-            ["Bob", "BTC", "−0.1", "sell pay base：付出 BTC"],
-            ["Bob", "USDT", "+5,000", "sell receive quote：收到 USDT"],
-            ["USDT 合計", "USDT", "−5,000 + 5,000 = 0", "✅ 平衡"],
-            ["BTC 合計", "BTC", "+0.1 − 0.1 = 0", "✅ 平衡"]
+          "headers": [
+            "帳戶",
+            "資產",
+            "金額",
+            "備註"
           ],
-          "emphasis": [4, 5],
+          "rows": [
+            [
+              "Alice",
+              "USDT",
+              "−5,000",
+              "buy pay quote：付出 USDT"
+            ],
+            [
+              "Alice",
+              "BTC",
+              "+0.1",
+              "buy receive base：收到 BTC"
+            ],
+            [
+              "Bob",
+              "BTC",
+              "−0.1",
+              "sell pay base：付出 BTC"
+            ],
+            [
+              "Bob",
+              "USDT",
+              "+5,000",
+              "sell receive quote：收到 USDT"
+            ],
+            [
+              "USDT 合計",
+              "USDT",
+              "−5,000 + 5,000 = 0",
+              "✅ 平衡"
+            ],
+            [
+              "BTC 合計",
+              "BTC",
+              "+0.1 − 0.1 = 0",
+              "✅ 平衡"
+            ]
+          ],
+          "emphasis": [
+            4,
+            5
+          ],
           "note": "兩種資產各自加總都是 0：Alice 的 USDT 流到 Bob，Bob 的 BTC 流到 Alice，數量一進一出。"
         },
         {
           "title": "會被拒絕的分錄（依資產分組檢查，LEDGER-002）",
-          "headers": ["分錄", "各資產加總", "結果"],
-          "rows": [
-            ["Alice USDT −5,000；Alice BTC +5,000", "USDT −5,000、BTC +5,000（若直接全部相加會是 0）", "拒絕：ledger not balanced for USDT"],
-            ["Alice USDT −5,000；Alice BTC +0.1；Bob BTC −0.1；Bob USDT +4,900（少記了 100）", "USDT −100、BTC 0", "拒絕：ledger not balanced for USDT"],
-            ["只有 1 列分錄", "—", "拒絕：double-entry requires at least two lines"]
+          "headers": [
+            "分錄",
+            "各資產加總",
+            "結果"
           ],
-          "danger": [0, 1, 2],
+          "rows": [
+            [
+              "Alice USDT −5,000；Alice BTC +5,000",
+              "USDT −5,000、BTC +5,000（若直接全部相加會是 0）",
+              "拒絕：ledger not balanced for USDT"
+            ],
+            [
+              "Alice USDT −5,000；Alice BTC +0.1；Bob BTC −0.1；Bob USDT +4,900（少記了 100）",
+              "USDT −100、BTC 0",
+              "拒絕：ledger not balanced for USDT"
+            ],
+            [
+              "只有 1 列分錄",
+              "—",
+              "拒絕：double-entry requires at least two lines"
+            ]
+          ],
+          "danger": [
+            0,
+            1,
+            2
+          ],
           "note": "被拒絕時整個交易回滾：沒有任何分錄寫入，也沒有新增區塊。"
         },
         {
           "title": "哪些事件需要分錄？（錢真的移動才記）",
-          "headers": ["事件", "錢有沒有離開原帳戶", "帳本分錄"],
-          "rows": [
-            ["Alice 下限價 51,000 的買單，凍結 5,100 USDT", "沒有：只是「保留」，錢還在她的 balance 裡", "無"],
-            ["成交，Alice 付 5,000 USDT 給 Bob", "有", "Alice −5,000／Bob +5,000"],
-            ["解凍多凍的 100 USDT", "沒有：只是回到可用", "無"]
+          "headers": [
+            "事件",
+            "錢有沒有離開原帳戶",
+            "帳本分錄"
           ],
-          "emphasis": [1]
+          "rows": [
+            [
+              "Alice 下限價 51,000 的買單，凍結 5,100 USDT",
+              "沒有：只是「保留」，錢還在她的 balance 裡",
+              "無"
+            ],
+            [
+              "成交，Alice 付 5,000 USDT 給 Bob",
+              "有",
+              "Alice −5,000／Bob +5,000"
+            ],
+            [
+              "解凍多凍的 100 USDT",
+              "沒有：只是回到可用",
+              "無"
+            ]
+          ],
+          "emphasis": [
+            1
+          ]
         }
       ],
       "notes": [
@@ -635,6 +1179,18 @@
     },
     "service.BlockchainLedgerService#appendBlock": {
       "title": "新增區塊：接在鏈尾，hash 包含前一塊",
+      "flow": [
+        "flowchart TD",
+        "  A([\"appendBlock(transactionData)\"]) --> B[(\"查目前鏈尾 tip\")]:::db",
+        "  B --> C{\"已有區塊?\"}",
+        "  C -->|\"是\"| D[\"index = tip.index + 1<br/>previousHash = tip.currentHash\"]",
+        "  C -->|\"否\"| E[\"index = 1<br/>previousHash = GENESIS_HASH\"]",
+        "  D --> F[\"timestamp = 現在毫秒\"]",
+        "  E --> F",
+        "  F --> G[\"calculateHash(index, previousHash, data, timestamp)\"]",
+        "  G --> H[(\"save Block\")]:::db",
+        "  H --> R([\"回傳新區塊\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public Block appendBlock(String transactionData) {",
@@ -654,6 +1210,12 @@
     },
     "blockchain.BlockHashCalculator#calculateHash": {
       "title": "區塊 hash 怎麼算：四個欄位串起來做 SHA-256",
+      "flow": [
+        "flowchart TD",
+        "  A([\"calculateHash(index, previousHash, data, timestamp)\"]) --> B[\"串接四個欄位<br/>index + previousHash + data + timestamp\"]",
+        "  B --> C[\"HashUtil.sha256(串接字串)\"]",
+        "  C --> R([\"64 字元 hex 當作區塊 hash\"]):::ok"
+      ],
       "code": [
         "public static String calculateHash(long index, String previousHash, String transactionData, long timestamp) {",
         "    String data = index + previousHash + transactionData + timestamp;   // 四個欄位串在一起",
@@ -667,6 +1229,15 @@
     },
     "blockchain.HashUtil#sha256": {
       "title": "SHA-256：字串進、64 字元 hex 出",
+      "flow": [
+        "flowchart TD",
+        "  A([\"sha256(data)\"]) --> B[\"取得 SHA-256 MessageDigest\"]",
+        "  B -->|\"演算法不存在\"| X([\"IllegalStateException\"]):::err",
+        "  B --> C[\"字串轉成 UTF-8 bytes<br/>固定編碼，不同機器結果一致\"]",
+        "  C --> D[\"digest(bytes)\"]",
+        "  D --> E[\"HexFormat 轉 64 字元小寫 hex\"]",
+        "  E --> R([\"回傳 hash 字串\"]):::ok"
+      ],
       "code": [
         "public static String sha256(String data) {",
         "    try {",
@@ -686,6 +1257,11 @@
     },
     "controller.BlockchainController#verify": {
       "title": "驗證入口：公開的 GET",
+      "flow": [
+        "flowchart TD",
+        "  A([\"GET /api/blockchain/verify<br/>公開，不需要登入\"]) --> B[\"blockchainLedgerService.verify()\"]",
+        "  B --> C([\"ChainVerifyResponse\"]):::ok"
+      ],
       "code": [
         "@GetMapping(\"/verify\")",
         "public ChainVerifyResponse verify() {",
@@ -699,6 +1275,24 @@
     },
     "service.BlockchainLedgerService#verify": {
       "title": "驗證整條鏈：序號、previousHash、重算 hash",
+      "flow": [
+        "flowchart TD",
+        "  A([\"verify()\"]) --> B[(\"依 index 由小到大取全部區塊\")]:::db",
+        "  B --> C{\"空鏈?\"}",
+        "  C -->|\"是\"| R0([\"valid = true：empty chain\"]):::ok",
+        "  C -->|\"否\"| D[\"expectedPrev = GENESIS_HASH<br/>expectedIndex = 1\"]",
+        "  D --> E{\"還有下一個區塊?\"}",
+        "  E -->|\"否\"| OK([\"valid = true：chain intact\"]):::ok",
+        "  E -->|\"是\"| F{\"block.index = expectedIndex?\"}",
+        "  F -->|\"否\"| X1([\"valid = false：index gap<br/>有人刪掉中間區塊\"]):::err",
+        "  F -->|\"是\"| G{\"previousHash = expectedPrev?\"}",
+        "  G -->|\"否\"| X2([\"valid = false：previousHash mismatch<br/>鏈被拆開\"]):::err",
+        "  G -->|\"是\"| H[\"用同一個演算法重算 hash\"]",
+        "  H --> I{\"重算結果 = 存的 currentHash?\"}",
+        "  I -->|\"否\"| X3([\"valid = false：hash mismatch<br/>內容被改過\"]):::err",
+        "  I -->|\"是\"| J[\"expectedPrev = 本塊 currentHash<br/>expectedIndex 加 1\"]",
+        "  J --> E"
+      ],
       "code": [
         "@Transactional(readOnly = true)",
         "public ChainVerifyResponse verify() {",
@@ -730,6 +1324,13 @@
     },
     "common.GlobalExceptionHandler#handleIllegal": {
       "title": "風控拒絕怎麼變成 HTTP 400",
+      "flow": [
+        "flowchart TD",
+        "  A([\"Service 或 Controller 丟 IllegalArgumentException<br/>例如 quantity below minimum\"]) --> B[\"GlobalExceptionHandler.handleIllegal\"]",
+        "  B --> C[\"ProblemDetail.forStatus 400<br/>title = bad request\"]",
+        "  C --> D[\"detail = 例外訊息\"]",
+        "  D --> R([\"回應 400 JSON 給使用者\"]):::err"
+      ],
       "code": [
         "@ExceptionHandler(IllegalArgumentException.class)",
         "public ProblemDetail handleIllegal(IllegalArgumentException ex) {",
@@ -748,6 +1349,16 @@
     },
     "controller.OrderController#place": {
       "title": "下單入口：Idempotency-Key 的重送回放",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/orders<br/>可帶 Idempotency-Key\"]) --> B[\"idempotencyService.find(key)\"]",
+        "  B --> C{\"這個 key 處理過?\"}",
+        "  C -->|\"是\"| D([\"回放第一次的狀態碼與回應<br/>不再下單\"]):::ok",
+        "  C -->|\"否\"| E[\"orderService.place(request)\"]",
+        "  E -->|\"丟例外\"| X([\"不記錄 key，回錯誤\"]):::err",
+        "  E --> F[\"idempotencyService.save(key, 201, body)\"]",
+        "  F --> G([\"201 Created + OrderResponse\"]):::ok"
+      ],
       "code": [
         "@PostMapping",
         "public ResponseEntity<OrderResponse> place(",
@@ -772,6 +1383,13 @@
     },
     "service.IdempotencyService#find": {
       "title": "查有沒有處理過：有 key 才查",
+      "flow": [
+        "flowchart TD",
+        "  A([\"find(requestKey)\"]) --> B{\"key 為 null 或空白?\"}",
+        "  B -->|\"是\"| C([\"Optional.empty<br/>視為沒來過，照常處理\"])",
+        "  B -->|\"否\"| D[(\"repository.findByRequestKey\")]:::db",
+        "  D --> E([\"Optional：有紀錄或 empty\"]):::ok"
+      ],
       "code": [
         "@Transactional(readOnly = true)",
         "public Optional<IdempotencyKey> find(String requestKey) {",
@@ -788,6 +1406,15 @@
     },
     "service.IdempotencyService#save": {
       "title": "記住這次的回應（狀態碼＋JSON），之後原樣回放",
+      "flow": [
+        "flowchart TD",
+        "  A([\"save(requestKey, status, body)\"]) --> B{\"key 為 null 或空白?\"}",
+        "  B -->|\"是\"| C([\"不存，直接返回\"])",
+        "  B -->|\"否\"| D[\"body 轉成 JSON 字串\"]",
+        "  D -->|\"序列化失敗\"| X([\"IllegalStateException\"]):::err",
+        "  D --> E[(\"save IdempotencyKey<br/>key + HTTP 狀態碼 + JSON\")]:::db",
+        "  E --> F([\"完成：之後同 key 原樣回放<br/>readBody 把 JSON 還原成物件\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public void save(String requestKey, int status, Object body) {",
@@ -807,6 +1434,11 @@
     },
     "service.AuditService#record": {
       "title": "稽核紀錄：誰、做了什麼、細節",
+      "flow": [
+        "flowchart TD",
+        "  A([\"record(actorId, action, detail)\"]) --> B[(\"save AuditLog<br/>誰、做了什麼、細節\")]:::db",
+        "  B --> C([\"完成：與呼叫端同一個交易\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public void record(Long actorId, String action, String detail) {",
@@ -821,6 +1453,17 @@
     },
     "controller.AuthController#login": {
       "title": "登入：驗密碼 → 簽發 JWT",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/auth/login\"]) --> B{\"找得到這個使用者?\"}",
+        "  B -->|\"否\"| X([\"401 bad credentials\"]):::err",
+        "  B -->|\"是\"| C{\"密碼 matches 雜湊?\"}",
+        "  C -->|\"否：訊息相同，不洩漏哪個錯\"| X",
+        "  C -->|\"是\"| D{\"找得到交易帳戶?\"}",
+        "  D -->|\"否\"| Y([\"404 account missing\"]):::err",
+        "  D -->|\"是\"| E[\"jwtTokenProvider.generateToken<br/>username + ROLE_USER\"]",
+        "  E --> R([\"TokenResponse：bearer token + accountId\"]):::ok"
+      ],
       "code": [
         "@PostMapping(\"/login\")",
         "public TokenResponse login(@Valid @RequestBody LoginRequest request) {",
@@ -844,6 +1487,15 @@
     },
     "security.JwtTokenProvider#generateToken": {
       "title": "簽發 JWT：subject＋roles＋到期時間＋簽章",
+      "flow": [
+        "flowchart TD",
+        "  A([\"generateToken(username, roles)\"]) --> B[\"subject = username<br/>這張 token 屬於誰\"]",
+        "  B --> C[\"claim roles = ROLE_USER\"]",
+        "  C --> D[\"issuedAt = 現在<br/>expiration = 現在 + expirationMs\"]",
+        "  D --> E[\"signWith(key)<br/>HMAC 簽章：內容被改就驗不過\"]",
+        "  E --> F[\"compact() 組成<br/>header.payload.signature\"]",
+        "  F --> R([\"回傳 JWT 字串\"]):::ok"
+      ],
       "code": [
         "public String generateToken(String username, List<String> roles) {",
         "    Date now = new Date();",
@@ -864,6 +1516,16 @@
     },
     "security.JwtAuthenticationFilter": {
       "title": "每個請求先過這個 Filter：認出你是誰",
+      "flow": [
+        "flowchart TD",
+        "  A([\"每個請求進來<br/>OncePerRequestFilter\"]) --> B[\"resolveToken<br/>取 Authorization: Bearer xxx\"]",
+        "  B --> C{\"有 token<br/>且 validateToken 通過<br/>且尚未驗證過?\"}",
+        "  C -->|\"是\"| D[\"getUsername + getRoles\"]",
+        "  D --> E[\"SecurityContext 登記<br/>這個請求是 username\"]:::ok",
+        "  C -->|\"否\"| F",
+        "  E --> F[\"filterChain.doFilter<br/>無論有沒有 token 都繼續往下\"]",
+        "  F --> G([\"後面的授權規則決定放行或 401\"])"
+      ],
       "code": [
         "@Component",
         "public class JwtAuthenticationFilter extends OncePerRequestFilter {   // 每個請求只執行一次",
@@ -891,6 +1553,12 @@
     },
     "security.JwtTokenProvider#validateToken": {
       "title": "驗 token：簽章對不對、有沒有過期",
+      "flow": [
+        "flowchart TD",
+        "  A([\"validateToken(token)\"]) --> B[\"parse(token)<br/>驗簽章 + 檢查有沒有過期\"]",
+        "  B -->|\"丟 JwtException 或 IllegalArgumentException\"| F([\"log.debug 後回 false\"]):::err",
+        "  B -->|\"正常\"| T([\"回 true\"]):::ok"
+      ],
       "code": [
         "public boolean validateToken(String token) {",
         "    try {",
@@ -913,6 +1581,12 @@
     },
     "security.JwtTokenProvider#getUsername": {
       "title": "取出 token 裡的使用者名稱",
+      "flow": [
+        "flowchart TD",
+        "  A([\"getUsername(token)\"]) --> B[\"parse(token)<br/>驗簽章與效期，取出 payload\"]",
+        "  B --> C[\"getSubject()<br/>登入時放進去的 username\"]",
+        "  C --> R([\"回傳 username\"]):::ok"
+      ],
       "code": [
         "public String getUsername(String token) {",
         "    return parse(token).getSubject();   // subject＝登入時放進去的 username",
@@ -925,6 +1599,17 @@
     },
     "security.SecurityConfig": {
       "title": "哪些 API 公開、哪些要登入",
+      "flow": [
+        "flowchart TD",
+        "  A([\"請求進來\"]) --> B{\"路徑與方法\"}",
+        "  B -->|\"actuator/health、靜態頁\"| P([\"permitAll：放行\"]):::ok",
+        "  B -->|\"GET orderbook、trades、blockchain\"| P",
+        "  B -->|\"POST /api/accounts、/api/auth/login\"| P",
+        "  B -->|\"其餘 /api/**\"| C{\"已通過 Bearer JWT 或 HTTP Basic?\"}",
+        "  C -->|\"是\"| Q([\"authenticated：進 Controller\"]):::ok",
+        "  C -->|\"否\"| X([\"401 Unauthorized\"]):::err",
+        "  N[\"STATELESS：不用 session，每個請求都靠憑證<br/>JwtAuthenticationFilter 排在帳密 Filter 之前\"]"
+      ],
       "code": [
         "http.csrf(AbstractHttpConfigurer::disable)",
         "    .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))   // 不用 session，每個請求都靠憑證",
@@ -946,6 +1631,19 @@
     },
     "security.AccountOwnershipGuard#requireOwnsAccount": {
       "title": "BOLA 防護：這個帳戶是不是你的？",
+      "flow": [
+        "flowchart TD",
+        "  A([\"requireOwnsAccount(accountId)\"]) --> B{\"已登入?<br/>非 anonymousUser\"}",
+        "  B -->|\"否\"| X1([\"401 authentication required\"]):::err",
+        "  B -->|\"是\"| C[\"身分來自憑證 auth.getName()<br/>不是來自請求內容\"]",
+        "  C --> D{\"找得到這個 user?\"}",
+        "  D -->|\"否\"| X2([\"401 user not found\"]):::err",
+        "  D -->|\"是\"| E{\"帳戶存在?\"}",
+        "  E -->|\"否\"| X3([\"400 account not found\"]):::err",
+        "  E -->|\"是\"| F{\"account.userId = user.id?\"}",
+        "  F -->|\"否：別人的帳戶\"| X4([\"403 account ownership mismatch\"]):::err",
+        "  F -->|\"是\"| R([\"通過，繼續執行業務\"]):::ok"
+      ],
       "code": [
         "public void requireOwnsAccount(Long accountId) {",
         "    Authentication auth = SecurityContextHolder.getContext().getAuthentication();",
@@ -970,6 +1668,12 @@
     },
     "outbox.OutboxService#enqueue": {
       "title": "Outbox：先把「待通知」和業務一起寫進資料庫",
+      "flow": [
+        "flowchart TD",
+        "  A([\"業務交易進行中<br/>入金、成交...\"]) --> B[\"outboxService.enqueue(topic, aggregateId, payload)\"]",
+        "  B --> C[(\"寫一列 OutboxEvent<br/>published = false\")]:::db",
+        "  C --> D([\"與業務資料一起 commit<br/>或一起 rollback\"]):::ok"
+      ],
       "code": [
         "@Transactional   // 呼叫端已有交易時，會加入同一個交易",
         "public void enqueue(String topic, String aggregateId, String payload) {",
@@ -984,6 +1688,16 @@
     },
     "outbox.OutboxRelay#publishBatch": {
       "title": "Relay：定時撈未發布事件，交給 Publisher",
+      "flow": [
+        "flowchart TD",
+        "  A([\"@Scheduled 每 2 秒<br/>trading.outbox.poll-ms\"]) --> B[(\"撈最舊的 50 筆 published = false\")]:::db",
+        "  B --> C{\"還有下一筆事件?\"}",
+        "  C -->|\"是\"| D[\"outboxPublisher.publish<br/>topic, aggregateId, payload\"]",
+        "  D -->|\"發布丟例外\"| X([\"不會標記 published<br/>下一輪再試\"]):::err",
+        "  D --> E[\"published = true<br/>publishedAt = 現在\"]",
+        "  E --> C",
+        "  C -->|\"否\"| R([\"回傳本批筆數\"]):::ok"
+      ],
       "code": [
         "@Scheduled(fixedDelayString = \"${trading.outbox.poll-ms:2000}\")   // 每 2 秒跑一次（可用設定調整）",
         "@Transactional",
@@ -1006,6 +1720,16 @@
     },
     "outbox.LoggingOutboxPublisher#publish": {
       "title": "預設的 Publisher：只印日誌，不依賴 Kafka",
+      "flow": [
+        "flowchart TD",
+        "  A([\"publish(topic, aggregateId, payload)\"]) --> B[\"組成 topic、aggregateId、payload 一行字串\"]",
+        "  B --> C[\"加入 recent 清單\"]",
+        "  C --> D{\"recent 超過 100 筆?\"}",
+        "  D -->|\"是\"| E[\"移除最舊一筆\"]",
+        "  E --> D",
+        "  D -->|\"否\"| F[\"log.info OUTBOX published\"]",
+        "  F --> R([\"完成：Demo 與測試可檢查 recent\"]):::ok"
+      ],
       "code": [
         "@Component",
         "public class LoggingOutboxPublisher implements OutboxPublisher {   // 預設的「發布」實作",
@@ -1026,6 +1750,13 @@
     },
     "controller.TransferController#chainDeposit": {
       "title": "鏈上入金入口",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/chain/deposit\"]) --> B{\"@Valid 驗證通過?\"}",
+        "  B -->|\"否\"| X([\"400\"]):::err",
+        "  B -->|\"是\"| C[\"transferService.chainDeposit(request)\"]",
+        "  C --> R([\"TransferResponse\"]):::ok"
+      ],
       "code": [
         "@PostMapping(\"/chain/deposit\")   // POST /api/chain/deposit",
         "public TransferResponse chainDeposit(@Valid @RequestBody ChainDepositRequest request) {",
@@ -1039,6 +1770,21 @@
     },
     "service.OnChainTransferService#chainDeposit": {
       "title": "鏈上入金：驗歸屬 → 呼叫合約 → 確認後才記帳",
+      "flow": [
+        "flowchart TD",
+        "  A([\"chainDeposit(request)\"]) --> B[\"requireOwnsAccount<br/>只能存自己的帳戶\"]",
+        "  B --> C[\"address = DemoAddressBook.addressOf(accountId)\"]",
+        "  C --> D[\"chainGateway.deposit(address, amount)<br/>mock 或 web3\"]",
+        "  D --> E[\"建立 OnChainTransfer<br/>transferId = DEP-uuid\"]",
+        "  E --> F[\"markSubmitted(txHash)\"]",
+        "  F --> G{\"receipt.confirmed?\"}",
+        "  G -->|\"是\"| H[\"markConfirmed\"]",
+        "  H --> I[\"postDepositLedger<br/>金庫 − / 帳戶 +\"]",
+        "  G -->|\"否\"| J",
+        "  I --> J[(\"save transfer\")]:::db",
+        "  J --> K[\"audit CHAIN_DEPOSIT\"]",
+        "  K --> R([\"TransferResponse\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public TransferResponse chainDeposit(ChainDepositRequest request) {",
@@ -1065,6 +1811,12 @@
     },
     "chain.ChainGateway": {
       "title": "鏈上橋接介面：業務只認介面，不認實作",
+      "flow": [
+        "flowchart LR",
+        "  A[\"OnChainTransferService<br/>業務只認介面\"] --> B[\"ChainGateway 介面<br/>transfer / deposit / balanceOf / mode\"]",
+        "  B -->|\"trading.chain.mode = mock<br/>預設，進 check\"| C[\"MockChainGateway<br/>記憶體 Map 模擬\"]:::ok",
+        "  B -->|\"trading.chain.mode = web3\"| D[\"web3 實作<br/>連本機 Anvil / Hardhat 的合約\"]"
+      ],
       "code": [
         "public interface ChainGateway {",
         "    ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount);   // 轉帳",
@@ -1081,6 +1833,15 @@
     },
     "chain.MockChainGateway#deposit": {
       "title": "Mock 入金：記憶體 Map 加上金額",
+      "flow": [
+        "flowchart TD",
+        "  A([\"deposit(address, amount)\"]) --> B{\"地址有效?<br/>非空白、非零地址\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C{\"amount > 0?\"}",
+        "  C -->|\"否\"| X2([\"IllegalArgumentException\"]):::err",
+        "  C -->|\"是\"| D[\"balances.merge(地址, amount, add)<br/>該地址餘額增加\"]",
+        "  D --> R([\"回 receipt：假 txHash、confirmed = true\"]):::ok"
+      ],
       "code": [
         "@Component",
         "@ConditionalOnProperty(name = \"trading.chain.mode\", havingValue = \"mock\", matchIfMissing = true)   // 預設就是 mock",
@@ -1104,6 +1865,13 @@
     },
     "controller.TransferController#transfer": {
       "title": "鏈上轉帳入口",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/transfers\"]) --> B{\"@Valid 驗證通過?\"}",
+        "  B -->|\"否\"| X([\"400\"]):::err",
+        "  B -->|\"是\"| C[\"transferService.transfer(request)\"]",
+        "  C --> R([\"TransferResponse\"]):::ok"
+      ],
       "code": [
         "@PostMapping(\"/transfers\")   // POST /api/transfers",
         "public TransferResponse transfer(@Valid @RequestBody TransferRequest request) {",
@@ -1117,6 +1885,27 @@
     },
     "service.OnChainTransferService#transfer": {
       "title": "鏈上轉帳：先驗證，再呼叫合約，確認後才記帳",
+      "flow": [
+        "flowchart TD",
+        "  A([\"transfer(request)\"]) --> B[\"① requireOwnsAccount(fromAccountId)\"]",
+        "  B --> C{\"② from 與 to 不同?\"}",
+        "  C -->|\"否\"| X1([\"400 from and to must differ\"]):::err",
+        "  C -->|\"是\"| D[\"確認 from、to 兩個帳戶都存在\"]",
+        "  D --> E{\"③ amount ≤ maxOrderNotional?\"}",
+        "  E -->|\"否\"| X2([\"400 amount exceeds risk\"]):::err",
+        "  E -->|\"是\"| F[\"④ 地址由 DemoAddressBook 依帳戶 ID 產生<br/>不信任客戶端\"]",
+        "  F --> G[(\"先存一列轉帳單\")]:::db",
+        "  G --> H[\"⑤ chainGateway.transfer(from, to, amount)\"]",
+        "  H -->|\"RuntimeException\"| Y[\"markFailed + audit CHAIN_TRANSFER_FAILED\"]",
+        "  Y --> Z([\"重新丟出<br/>@Transactional 整個回滾\"]):::err",
+        "  H --> I[\"markSubmitted(txHash)\"]",
+        "  I --> J{\"receipt.confirmed?\"}",
+        "  J -->|\"是\"| K[\"⑥ confirmAndLedger<br/>雙式帳本 + Hash Chain\"]",
+        "  J -->|\"否\"| L",
+        "  K --> L[(\"save 轉帳單\")]:::db",
+        "  L --> M[\"audit CHAIN_TRANSFER\"]",
+        "  M --> R([\"TransferResponse\"]):::ok"
+      ],
       "code": [
         "@Transactional",
         "public TransferResponse transfer(TransferRequest request) {",
@@ -1156,6 +1945,13 @@
     },
     "chain.DemoAddressBook": {
       "title": "帳戶 ID → 鏈上地址：由伺服器對照，不由客戶端指定",
+      "flow": [
+        "flowchart TD",
+        "  A([\"addressOf(accountId)\"]) --> B{\"accountId > 0?\"}",
+        "  B -->|\"否\"| X([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C[\"format 0x + 40 位 16 進位<br/>字串由帳戶 ID 決定\"]",
+        "  C --> R([\"例：帳戶 1 → 0x000...0001<br/>由伺服器對照，客戶端不能指定\"]):::ok"
+      ],
       "code": [
         "public final class DemoAddressBook {",
         "    public static String addressOf(long accountId) {",
@@ -1172,6 +1968,17 @@
     },
     "chain.MockChainGateway#transfer": {
       "title": "Mock 轉帳：餘額不足就失敗",
+      "flow": [
+        "flowchart TD",
+        "  A([\"transfer(from, to, amount)\"]) --> B{\"兩個地址有效<br/>且 amount > 0?\"}",
+        "  B -->|\"否\"| X1([\"IllegalArgumentException\"]):::err",
+        "  B -->|\"是\"| C[\"取付款方餘額 bal<br/>沒有紀錄視為 0\"]",
+        "  C --> D{\"bal ≥ amount?\"}",
+        "  D -->|\"否\"| X2([\"IllegalStateException<br/>Insufficient balance\"]):::err",
+        "  D -->|\"是\"| E[\"付款方餘額 − amount\"]",
+        "  E --> F[\"收款方餘額 + amount\"]",
+        "  F --> R([\"回 receipt：假 txHash、confirmed = true\"]):::ok"
+      ],
       "code": [
         "@Override",
         "public ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {",
@@ -1198,6 +2005,21 @@
     "doc:s7-1": {
       "label": "index.html + app.js",
       "title": "前台怎麼把按鈕接到 API（原生 JS，不用框架）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"按鈕 onclick\"]) --> B[\"組 headers<br/>Content-Type: application/json\"]",
+        "  B --> C{\"withAuth?\"}",
+        "  C -->|\"是\"| D[\"加 Authorization<br/>HTTP Basic：帳密取自畫面欄位\"]",
+        "  C -->|\"否\"| E",
+        "  D --> E{\"有 idemKey?\"}",
+        "  E -->|\"是\"| F[\"加 Idempotency-Key<br/>每次點擊產生新的鍵\"]",
+        "  E -->|\"否\"| G",
+        "  F --> G[\"fetch(path, method, body)\"]",
+        "  G --> H[\"解析回應 JSON\"]",
+        "  H --> I{\"res.ok?\"}",
+        "  I -->|\"是\"| J([\"回傳 json<br/>out() 顯示在畫面\"]):::ok",
+        "  I -->|\"否：非 2xx\"| K([\"throw Error(status, body)<br/>catch 後顯示 e.body\"]):::err"
+      ],
       "code": [
         "async function api(method, path, body, withAuth, idemKey) {",
         "    const headers = { 'Content-Type': 'application/json' };",
@@ -1228,6 +2050,17 @@
     "doc:s7-2": {
       "label": "docs/manual/flows.mjs",
       "title": "操作手冊劇本：一個步驟 = 操作 ＋ 紅框標註 ＋ 預期結果",
+      "flow": [
+        "flowchart TD",
+        "  A([\"run-manual 執行 steps\"]) --> B[\"step.run(ui, state)<br/>真的操作瀏覽器：填欄位、按鈕\"]",
+        "  B --> C[\"在頁面畫 callouts<br/>編號紅框\"]",
+        "  C --> D[\"截圖 shot\"]",
+        "  D --> E[\"expect(state)<br/>用執行時的值組預期結果\"]",
+        "  E --> F[\"寫入手冊：purpose、api、cases、traceKey\"]",
+        "  F --> G{\"還有下一個步驟?\"}",
+        "  G -->|\"是\"| B",
+        "  G -->|\"否\"| R([\"輸出 /manual/ 操作手冊\"]):::ok"
+      ],
       "code": [
         "export const steps = [",
         "  {",
@@ -1261,6 +2094,17 @@
     "doc:s7-3": {
       "label": "scripts/check.ps1",
       "title": "日常驗證入口：check ＋ 同步展示頁",
+      "flow": [
+        "flowchart TD",
+        "  A([\"scripts/check.ps1\"]) --> B[\"載入 env.ps1<br/>設定 JDK 21\"]",
+        "  B --> C[\"gradlew check<br/>單元 + 整合測試\"]",
+        "  C --> D{\"exit code = 0?\"}",
+        "  D -->|\"否\"| X([\"以失敗碼結束，停止\"]):::err",
+        "  D -->|\"是\"| E{\"demoPresentation 開啟?\"}",
+        "  E -->|\"是\"| F[\"aggregateJavadoc<br/>+ syncDemoStaticToClasspath\"]",
+        "  E -->|\"否\"| G",
+        "  F --> G([\"TradingBlockChain check OK\"]):::ok"
+      ],
       "code": [
         ". \"$PSScriptRoot\\env.ps1\"                          # 載入 JDK 21 等環境",
         "Set-Location (Split-Path $PSScriptRoot -Parent)",
@@ -1283,6 +2127,21 @@
     "doc:s7-4": {
       "label": "docs/run-release-gate.ps1",
       "title": "發布閘門：check ＋ 真開埠煙測（L1）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"run-release-gate.ps1\"]) --> B{\"-SkipCheck?\"}",
+        "  B -->|\"否\"| C[\"[1/2] 跑 scripts/check.ps1\"]",
+        "  C --> D{\"失敗?\"}",
+        "  D -->|\"是\"| X([\"以失敗碼結束\"]):::err",
+        "  D -->|\"否\"| E",
+        "  B -->|\"是\"| E[\"[2/2] GET /actuator/health\"]",
+        "  E --> F{\"status = UP?\"}",
+        "  F -->|\"否\"| Y([\"中止：請先 bootRun\"]):::err",
+        "  F -->|\"是\"| G[\"run-smoke-l1.ps1<br/>打真的 API + UI 自動化\"]",
+        "  G --> H{\"失敗?\"}",
+        "  H -->|\"是\"| X",
+        "  H -->|\"否\"| R([\"ALL_RELEASE_GATE_OK\"]):::ok"
+      ],
       "code": [
         "if (-not $SkipCheck) {",
         "    & (Join-Path $projectRoot 'scripts\\check.ps1')   # [1/2] 先跑完整 check（不開埠）",
@@ -1306,6 +2165,14 @@
     "doc:s9-1": {
       "label": "static/code-trace.json",
       "title": "對照表資料：一個動作 → 一條呼叫鏈",
+      "flow": [
+        "flowchart LR",
+        "  A[\"畫面按鈕<br/>data-trace = action:createAccount\"] --> B[\"traces 的對應項目\"]",
+        "  B --> C[\"entry<br/>HTTP POST /api/accounts\"]",
+        "  B --> D[\"zh<br/>這條鏈一句話在做什麼\"]",
+        "  B --> E[\"chain<br/>依序經過的 類別與方法\"]",
+        "  E --> F[\"methods 字典<br/>每一格的中文說明\"]"
+      ],
       "code": [
         "\"traces\": {",
         "  \"action:createAccount\": {                                  # 對應畫面上按鈕的 data-trace",
@@ -1331,6 +2198,18 @@
     "doc:s9-2": {
       "label": "static/chain-trace.js",
       "title": "hover 提示怎麼運作：事件委派 ＋ 讀 code-trace.json",
+      "flow": [
+        "flowchart TD",
+        "  A([\"頁面載入\"]) --> B[\"fetch /code-trace.json\"]",
+        "  B --> C[\"存成 traces 與 glossary\"]",
+        "  D([\"mouseover 事件<br/>整頁只掛一個監聽器\"]) --> E{\"最近的 data-trace 元素?\"}",
+        "  E -->|\"沒有\"| Z([\"略過\"])",
+        "  E -->|\"有\"| F{\"與目前按鈕不同?\"}",
+        "  F -->|\"是\"| G[\"showTipFor<br/>buildTrace：key → 入口 + 每格方法 + 中文\"]",
+        "  G --> H[\"renderTipHtml<br/>字串先經 esc 轉義\"]",
+        "  H --> I[\"定位提示框<br/>優先下方，放不下改上方\"]:::ok",
+        "  F -->|\"否\"| J[\"cancelHide<br/>取消收起\"]"
+      ],
       "code": [
         "fetch('/code-trace.json', { cache: 'no-store' }).then((r) => r.json()).then((data) => {",
         "  traces = data.traces || {};   // 載入對照表",
@@ -1360,6 +2239,20 @@
     "doc:s9-3": {
       "label": "CodeTraceMapTest.java",
       "title": "防過期：對照表和程式不一致，測試就失敗",
+      "flow": [
+        "flowchart TD",
+        "  A([\"CodeTraceMapTest\"]) --> B[\"逐條 trace 取出 chain 的每一格\"]",
+        "  B --> C{\"methods 有這一格的中文說明?\"}",
+        "  C -->|\"否\"| X1([\"測試失敗：missing method zh\"]):::err",
+        "  C -->|\"是\"| D{\"反射找得到類別與方法?\"}",
+        "  D -->|\"否\"| X2([\"測試失敗：missing method\"]):::err",
+        "  D -->|\"是\"| E[\"記入 usedMethods\"]",
+        "  E --> F{\"還有下一格?\"}",
+        "  F -->|\"是\"| B",
+        "  F -->|\"否\"| G{\"methods 裡有沒被用到的孤兒?\"}",
+        "  G -->|\"是\"| X3([\"測試失敗：orphan method zh\"]):::err",
+        "  G -->|\"否\"| R([\"測試通過：對照表與程式一致\"]):::ok"
+      ],
       "code": [
         "for (JsonNode ref : t.withArray(\"chain\")) {",
         "    String r = ref.asText();",
