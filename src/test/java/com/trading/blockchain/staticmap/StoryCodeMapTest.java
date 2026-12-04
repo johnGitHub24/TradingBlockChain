@@ -27,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code tr[data-peek="doc:…"]}）；Java key 必須指向真實存在的類別或方法（反射）；
  * 每筆必須有標題、程式片段與做法說明；{@code doc:} 還必須有 {@code label}。<br>
  * ② 頁面 → JSON：index.html 裡每一個 {@code data-ref}、每一個 {@code data-peek} 都必須有說明
- * （全部 9 組故事都被涵蓋，不再只檢查第 1 組）。
+ * （全部 9 組故事都被涵蓋，不再只檢查第 1 組）。<br>
+ * ③ 選填的 {@code cases}（案例表）結構正確：每列欄數等於表頭、標記的列索引在範圍內。
  * <p>【概念】純靜態檔＋反射，不啟動 Spring，屬單元層；對照 {@link CodeTraceMapTest}。
  * key 格式：{@code pkg.Class#method}（方法）、{@code pkg.Class}（只講整個類別，例如介面或 Filter）、
  * {@code doc:xxx}（非 Java 檔案：前台 JS、腳本、JSON）。
@@ -69,6 +70,41 @@ class StoryCodeMapTest {
                     .as("notes of %s", ref).isTrue();
             for (JsonNode n : s.path("notes")) {
                 assertThat(n.asText()).as("blank note in %s", ref).isNotBlank();
+            }
+            assertCasesWellFormed(ref, s.path("cases"));
+        }
+    }
+
+    /**
+     * 案例表（選填）的結構：標題、表頭、資料列都要有；每列欄數必須等於表頭欄數；
+     * emphasis／danger 指到的列索引不能超出範圍。格式寫錯時畫面會悄悄錯位，所以在這裡擋下。
+     */
+    private static void assertCasesWellFormed(String ref, JsonNode cases) {
+        if (cases.isMissingNode() || cases.isNull()) {
+            return;
+        }
+        assertThat(cases.isArray()).as("cases of %s must be an array", ref).isTrue();
+        for (JsonNode c : cases) {
+            String title = c.path("title").asText();
+            assertThat(title).as("case title in %s", ref).isNotBlank();
+            JsonNode headers = c.path("headers");
+            JsonNode rows = c.path("rows");
+            assertThat(headers.isArray() && headers.size() > 0).as("headers of case '%s' in %s", title, ref).isTrue();
+            assertThat(rows.isArray() && rows.size() > 0).as("rows of case '%s' in %s", title, ref).isTrue();
+            for (JsonNode h : headers) {
+                assertThat(h.asText()).as("blank header in case '%s' of %s", title, ref).isNotBlank();
+            }
+            for (JsonNode row : rows) {
+                assertThat(row.size()).as("column count of a row in case '%s' of %s", title, ref).isEqualTo(headers.size());
+                for (JsonNode cell : row) {
+                    assertThat(cell.asText()).as("blank cell in case '%s' of %s", title, ref).isNotBlank();
+                }
+            }
+            for (String key : new String[] {"emphasis", "danger"}) {
+                for (JsonNode idx : c.path(key)) {
+                    assertThat(idx.asInt(-1)).as("%s index in case '%s' of %s", key, title, ref)
+                            .isBetween(0, rows.size() - 1);
+                }
             }
         }
     }

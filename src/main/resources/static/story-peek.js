@@ -4,6 +4,7 @@
  * 【技巧】說明資料只放在 /story-code.json（key = 該列 code[data-ref] 的值；非 Java 的列用 tr[data-peek="doc:xxx"]）；本檔不寫死任何內容，
  *         新增說明只要加 JSON，不必改 HTML。展開列在第一次點擊才建立；所有文字一律用 textContent
  *         （不用 innerHTML），JSON 內容即使含 &lt; 或引號也不會變成標籤。
+ *         選填的 cases 會畫成案例表（headers／rows，emphasis 標綠、danger 標紅），用具體數字把規則走一遍。
  * 【概念】story-ref.js 負責把類別名轉成 Javadoc 連結；本檔只負責「展開說明」，兩者都只讀 data-ref。
  *         沒有對應說明的列（例如「同上」）不會出現按鈕。方法名以程式為準，改名要同步 JSON
  *         （StoryCodeMapTest 會擋）。
@@ -51,7 +52,43 @@
     return pre;
   }
 
-  /** 一個 ref 的展開內容：標題（Class#method）＋一句話＋程式片段＋做法重點。 */
+  /**
+   * 案例表：用具體數字把規則「走一遍」。
+   * 每個案例 = 標題＋（選填）前言＋表格＋（選填）結語；emphasis／danger 是要標成綠／紅的列索引（從 0 起算，不含表頭）。
+   * 所有儲存格一律 textContent，JSON 內容不會被當成 HTML。
+   */
+  function renderCases(cases) {
+    var wrap = el('div', 'peek-cases');
+    cases.forEach(function (c) {
+      var box = el('section', 'peek-case');
+      box.appendChild(el('h5', 'peek-case-title', '案例：' + c.title));
+      if (c.intro) { box.appendChild(el('p', 'peek-case-intro', c.intro)); }
+
+      var scroll = el('div', 'peek-table-wrap');
+      var table = el('table', 'peek-table');
+      var headRow = el('tr');
+      c.headers.forEach(function (h) { headRow.appendChild(el('th', null, h)); });
+      table.appendChild(el('thead')).appendChild(headRow);
+
+      var body = el('tbody');
+      var em = c.emphasis || [];
+      var bad = c.danger || [];
+      c.rows.forEach(function (cells, i) {
+        var tr = el('tr', em.indexOf(i) >= 0 ? 'is-em' : (bad.indexOf(i) >= 0 ? 'is-bad' : null));
+        cells.forEach(function (cell) { tr.appendChild(el('td', null, cell)); });
+        body.appendChild(tr);
+      });
+      table.appendChild(body);
+      scroll.appendChild(table);
+      box.appendChild(scroll);
+
+      if (c.note) { box.appendChild(el('p', 'peek-case-note', c.note)); }
+      wrap.appendChild(box);
+    });
+    return wrap;
+  }
+
+  /** 一個 ref 的展開內容：標題（Class#method）＋程式片段＋案例表（選填）＋做法重點。 */
   function renderItem(ref, item) {
     var box = el('section', 'peek-item');
     var h = el('h4', 'peek-title');
@@ -60,6 +97,7 @@
     h.appendChild(document.createTextNode(' ' + item.title));
     box.appendChild(h);
     box.appendChild(renderCode(item.code));
+    if (item.cases && item.cases.length) { box.appendChild(renderCases(item.cases)); }
     var ul = el('ul', 'peek-notes');
     item.notes.forEach(function (n) { ul.appendChild(el('li', null, n)); });
     box.appendChild(ul);
