@@ -5,6 +5,7 @@
  *         新增說明只要加 JSON，不必改 HTML。展開列在第一次點擊才建立；所有文字一律用 textContent
  *         （不用 innerHTML），JSON 內容即使含 &lt; 或引號也不會變成標籤。
  *         選填的 cases 會畫成案例表（headers／rows，emphasis 標綠、danger 標紅），用具體數字把規則走一遍。
+ *         flow（Mermaid 原始碼，一行一個字串）會畫成「程式流程圖」，展開時才從 CDN 載入 Mermaid；離線則顯示原始碼。
  * 【概念】story-ref.js 負責把類別名轉成 Javadoc 連結；本檔只負責「展開說明」，兩者都只讀 data-ref。
  *         沒有對應說明的列（例如「同上」）不會出現按鈕。方法名以程式為準，改名要同步 JSON
  *         （StoryCodeMapTest 會擋）。
@@ -88,7 +89,78 @@
     return wrap;
   }
 
-  /** 一個 ref 的展開內容：標題（Class#method）＋程式片段＋案例表（選填）＋做法重點。 */
+  // ---------- 程式流程圖（Mermaid）----------
+  // flow（陣列，一行一個字串）是 Mermaid 原始碼。節點可用 :::ok（綠）／:::err（紅）／:::db（紫）／:::io（藍），
+  // 對應的 classDef 在這裡統一補上，JSON 裡不必重複。Mermaid 函式庫只在「第一次展開有流程圖的列」才從 CDN 載入；
+  // 載不到（離線）時，流程圖區塊改顯示原始碼，其他內容不受影響。
+  var MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
+  var STD_CLASSES = [
+    'classDef ok fill:#10321d,stroke:#3fb950,color:#d6ffe0',
+    'classDef err fill:#3a1518,stroke:#f85149,color:#ffd6d6',
+    'classDef db fill:#2b2440,stroke:#a371f7,color:#e6dcff',
+    'classDef io fill:#16314f,stroke:#58a6ff,color:#cfe3ff'
+  ];
+  var mermaidPromise = null;
+  var renderChain = Promise.resolve();   // 所有流程圖排成一條佇列，一次只畫一張
+
+  function loadMermaid() {
+    if (mermaidPromise) { return mermaidPromise; }
+    mermaidPromise = new Promise(function (resolve, reject) {
+      if (window.mermaid) { resolve(window.mermaid); return; }
+      var s = document.createElement('script');
+      s.src = MERMAID_URL;
+      s.onload = function () {
+        window.mermaid.initialize({
+          startOnLoad: false, theme: 'dark', securityLevel: 'strict',
+          flowchart: { htmlLabels: true, curve: 'basis', useMaxWidth: true }
+        });
+        resolve(window.mermaid);
+      };
+      s.onerror = function () { mermaidPromise = null; reject(new Error('mermaid load failed')); };
+      document.head.appendChild(s);
+    });
+    return mermaidPromise;
+  }
+
+  /** 流程圖區塊：先放原始碼（textContent），展開時再交給 Mermaid 轉成 SVG。 */
+  function renderFlow(lines) {
+    var box = el('section', 'peek-flow');
+    box.appendChild(el('h5', 'peek-flow-title', '程式流程圖'));
+    var src = lines.join('\n');
+    if (src.indexOf('classDef ok') < 0) { src += '\n' + STD_CLASSES.join('\n'); }
+    var body = el('div', 'peek-flow-body', src);
+    box.appendChild(body);
+    return box;
+  }
+
+  /** 展開某一列時，把還沒轉換的流程圖交給 Mermaid；失敗就保留原始碼並加上說明。 */
+  function renderFlows(row) {
+    var pending = Array.prototype.filter.call(row.querySelectorAll('.peek-flow-body'), function (n) {
+      return !n.getAttribute('data-flow');
+    });
+    if (pending.length === 0) { return; }
+    pending.forEach(function (n) { n.setAttribute('data-flow', 'pending'); });
+    // 一張一張串行畫：Mermaid 同時被多次呼叫（例如「展開全部重點」）會互相干擾，產生空白圖
+    loadMermaid().then(function (m) {
+      pending.forEach(function (n) {
+        renderChain = renderChain.then(function () {
+          return m.run({ nodes: [n], suppressErrors: true });
+        }).then(function () {
+          n.setAttribute('data-flow', n.getAttribute('data-processed') ? 'done' : 'error');
+        }, function () {
+          n.setAttribute('data-flow', 'error');
+        });
+      });
+    }).catch(function () {
+      pending.forEach(function (n) {
+        n.setAttribute('data-flow', 'offline');
+        var tip = el('p', 'peek-flow-offline', '（需要網路載入 Mermaid 才能畫圖；以下是流程圖原始碼）');
+        n.parentNode.insertBefore(tip, n);
+      });
+    });
+  }
+
+  /** 一個 ref 的展開內容：標題（Class#method）＋流程圖（選填）＋程式片段＋案例表（選填）＋做法重點。 */
   function renderItem(ref, item) {
     var box = el('section', 'peek-item');
     var h = el('h4', 'peek-title');
@@ -96,6 +168,7 @@
     h.appendChild(el('code', null, item.label || ref.slice(ref.lastIndexOf('.') + 1)));
     h.appendChild(document.createTextNode(' ' + item.title));
     box.appendChild(h);
+    if (item.flow && item.flow.length) { box.appendChild(renderFlow(item.flow)); }
     box.appendChild(renderCode(item.code));
     if (item.cases && item.cases.length) { box.appendChild(renderCases(item.cases)); }
     var ul = el('ul', 'peek-notes');
@@ -118,6 +191,7 @@
     row.hidden = !open;
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.textContent = open ? '▲ 收合' : '▼ 重點程式';
+    if (open) { renderFlows(row); }   // 列可見之後才畫圖（隱藏中的元素量不到尺寸，圖會擠成一團）
   }
 
   function attach(snippets) {

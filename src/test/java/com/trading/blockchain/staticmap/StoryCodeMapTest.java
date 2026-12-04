@@ -28,7 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 每筆必須有標題、程式片段與做法說明；{@code doc:} 還必須有 {@code label}。<br>
  * ② 頁面 → JSON：index.html 裡每一個 {@code data-ref}、每一個 {@code data-peek} 都必須有說明
  * （全部 9 組故事都被涵蓋，不再只檢查第 1 組）。<br>
- * ③ 選填的 {@code cases}（案例表）結構正確：每列欄數等於表頭、標記的列索引在範圍內。
+ * ③ 選填的 {@code cases}（案例表）結構正確：每列欄數等於表頭、標記的列索引在範圍內。<br>
+ * ④ 每筆都必須有 {@code flow}（Mermaid 程式流程圖原始碼），並通過結構檢查。
  * <p>【概念】純靜態檔＋反射，不啟動 Spring，屬單元層；對照 {@link CodeTraceMapTest}。
  * key 格式：{@code pkg.Class#method}（方法）、{@code pkg.Class}（只講整個類別，例如介面或 Filter）、
  * {@code doc:xxx}（非 Java 檔案：前台 JS、腳本、JSON）。
@@ -72,7 +73,28 @@ class StoryCodeMapTest {
                 assertThat(n.asText()).as("blank note in %s", ref).isNotBlank();
             }
             assertCasesWellFormed(ref, s.path("cases"));
+            assertFlowWellFormed(ref, s.path("flow"));
         }
+    }
+
+    /**
+     * 程式流程圖（Mermaid 原始碼）：每個片段都必須有一張。這裡只做「不啟動瀏覽器也能抓到的」結構檢查：
+     * 是字串陣列、第一行是 flowchart／graph 加方向、至少有一條箭頭、每行雙引號成對、沒有 script 標籤。
+     * Mermaid 語法本身是否畫得出來，要靠瀏覽器驗證（見 docs/testing.md）。
+     */
+    private static void assertFlowWellFormed(String ref, JsonNode flow) {
+        assertThat(flow.isArray() && flow.size() >= 3).as("flow (mermaid lines) of %s", ref).isTrue();
+        assertThat(flow.get(0).asText().trim()).as("first flow line of %s", ref)
+                .matches("(flowchart|graph) (TD|TB|BT|LR|RL)");
+        boolean hasArrow = false;
+        for (JsonNode line : flow) {
+            String text = line.asText();
+            long quotes = text.chars().filter(c -> c == '"').count();
+            assertThat(quotes % 2).as("unbalanced double quotes in flow of %s: %s", ref, text).isEqualTo(0);
+            assertThat(text.toLowerCase()).as("script in flow of %s", ref).doesNotContain("<script");
+            hasArrow |= text.contains("-->");
+        }
+        assertThat(hasArrow).as("flow of %s needs at least one arrow", ref).isTrue();
     }
 
     /**

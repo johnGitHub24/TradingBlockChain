@@ -221,6 +221,13 @@ button[data-trace]:hover {
 .story-table tr.peek-row .peek-code code { display: inline; background: none; border: 0; padding: 0; margin: 0; font-size: inherit; white-space: pre; }
 .peek-code .cm { color: #6fbf8f; }
 .peek-notes { margin: 0; padding-left: 1.2rem; font-size: 0.84rem; line-height: 1.6; color: #d8e2ee; }
+/* 程式流程圖（Mermaid）：未轉換前顯示原始碼；轉成 SVG 後置中、可橫向捲動 */
+.peek-flow { margin: 0 0 0.6rem; }
+.peek-flow-title { margin: 0.2rem 0 0.3rem; font-size: 0.84rem; color: #9ec8ff; }
+.peek-flow-body { overflow-x: auto; padding: 0.6rem 0.8rem; background: #0f1824; border: 1px solid var(--line); border-radius: 6px; text-align: center; }
+.peek-flow-body:not([data-processed]) { text-align: left; white-space: pre; font-family: var(--mono); font-size: 0.74rem; color: #8fa3b8; }
+.peek-flow-body svg { max-width: 100%; height: auto; }
+.peek-flow-offline { margin: 0 0 0.3rem; font-size: 0.8rem; color: #ffd98a; }
 /* 案例表（story-code.json 的 cases）：巢狀在 .story-table 內，要用較高優先權蓋掉 first／last-child 的寬度規則 */
 .peek-case { margin: 0 0 0.8rem; }
 .peek-case-title { margin: 0.2rem 0 0.3rem; font-size: 0.84rem; color: #ffd98a; }
