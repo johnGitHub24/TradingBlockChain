@@ -164,10 +164,10 @@
       <summary><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測</summary>
       <table class="story-table">
         <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應</th></tr>
-        <tr><td>1</td><td>開 <code>http://localhost:8099/</code>，按「建立帳戶」「入金」「下單」＝重演上面故事</td><td><code>static/index.html</code>、<code>static/app.js</code></td></tr>
-        <tr><td>2</td><td>點「操作手冊」→ 程式自動操作瀏覽器、截圖、加編號紅框</td><td><code>docs/manual/flows.mjs</code>（<code>.\docs\run-manual.ps1</code>）</td></tr>
-        <tr><td>3</td><td>日常驗證：單元＋整合測試全綠</td><td><code>.\scripts\check.ps1</code></td></tr>
-        <tr><td>4</td><td>真的開埠跑一遍劇情（健康、API、UI）</td><td><code>.\docs\run-release-gate.ps1</code></td></tr>
+        <tr data-peek="doc:s7-1"><td>1</td><td>開 <code>http://localhost:8099/</code>，按「建立帳戶」「入金」「下單」＝重演上面故事</td><td><code>static/index.html</code>、<code>static/app.js</code></td></tr>
+        <tr data-peek="doc:s7-2"><td>2</td><td>點「操作手冊」→ 程式自動操作瀏覽器、截圖、加編號紅框</td><td><code>docs/manual/flows.mjs</code>（<code>.\docs\run-manual.ps1</code>）</td></tr>
+        <tr data-peek="doc:s7-3"><td>3</td><td>日常驗證：單元＋整合測試全綠</td><td><code>.\scripts\check.ps1</code></td></tr>
+        <tr data-peek="doc:s7-4"><td>4</td><td>真的開埠跑一遍劇情（健康、API、UI）</td><td><code>.\docs\run-release-gate.ps1</code></td></tr>
       </table>
     </details>
 
@@ -180,7 +180,7 @@
         <tr><td>3</td><td>Alice <code>POST /api/transfers</code>（from 1 → to 2、金額）</td><td><code data-ref="controller.TransferController#transfer"></code> → <code data-ref="service.OnChainTransferService#transfer"></code></td></tr>
         <tr><td>4</td><td>先驗證：是不是自己的帳戶（BOLA）、from ≠ to、金額沒超風控上限；任一不過 → 拒絕</td><td><code data-ref="service.OnChainTransferService#transfer"></code></td></tr>
         <tr><td>5</td><td>付款地址由 <code>fromAccountId</code> 對照產生，<strong>客戶端不能偽造付款方</strong></td><td><code data-ref="chain.DemoAddressBook"></code></td></tr>
-        <tr><td>6</td><td>合約轉帳 → 確認後狀態 <code>CONFIRMED</code>（失敗則 <code>FAILED</code>＋audit <code>CHAIN_TRANSFER_FAILED</code>）</td><td><code data-ref="chain.MockChainGateway#transfer"></code></td></tr>
+        <tr><td>6</td><td>合約轉帳 → 確認後狀態 <code>CONFIRMED</code>（失敗則丟出例外、整筆回滾；目前 <code>FAILED</code> 紀錄與 audit 也會一起回滾，詳見「▼ 重點程式」）</td><td><code data-ref="chain.MockChainGateway#transfer"></code></td></tr>
         <tr><td>7</td><td>最後才寫雙式帳本＋Hash Chain＋audit <code>CHAIN_TRANSFER</code>（六步：API → 驗證 → 合約 → 確認 → 帳本 → 鏈）</td><td><code data-ref="service.DoubleEntryLedgerService#post"></code>、<code data-ref="service.AuditService#record"></code></td></tr>
       </table>
     </details>
@@ -189,9 +189,9 @@
       <summary><span class="badge ok">DONE</span> hover tip（每鈕 data-trace → code-trace.json）</summary>
       <table class="story-table">
         <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應</th></tr>
-        <tr><td>1</td><td>滑鼠停在下方「建立帳戶」鈕 → 浮出提示：<code>POST /api/accounts</code> → <code data-ref="controller.AccountController#create"></code> → <code data-ref="service.AccountService#create"></code>，每格附中文（「開戶並初始化 USDT／BTC 錢包」）</td><td><code>static/code-trace.json</code> 的 <code>action:createAccount</code></td></tr>
-        <tr><td>2</td><td>每個按鈕各有一個 <code>data-trace</code>，滑到哪個鈕就顯示哪一條呼叫鏈＝<strong>這一頁上每個操作都能對照到程式</strong></td><td><code>static/chain-trace.js</code></td></tr>
-        <tr><td>3</td><td>有人改了方法名或路徑、卻沒更新對照表 → 測試失敗擋下，所以這份「操作 ⇄ 程式」對照不會悄悄過期</td><td><code>CodeTraceMapTest</code></td></tr>
+        <tr data-peek="doc:s9-1"><td>1</td><td>滑鼠停在下方「建立帳戶」鈕 → 浮出提示：<code>POST /api/accounts</code> → <code data-ref="controller.AccountController#create"></code> → <code data-ref="service.AccountService#create"></code>，每格附中文（「開戶並初始化 USDT／BTC 錢包」）</td><td><code>static/code-trace.json</code> 的 <code>action:createAccount</code></td></tr>
+        <tr data-peek="doc:s9-2"><td>2</td><td>每個按鈕各有一個 <code>data-trace</code>，滑到哪個鈕就顯示哪一條呼叫鏈＝<strong>這一頁上每個操作都能對照到程式</strong></td><td><code>static/chain-trace.js</code></td></tr>
+        <tr data-peek="doc:s9-3"><td>3</td><td>有人改了方法名或路徑、卻沒更新對照表 → 測試失敗擋下，所以這份「操作 ⇄ 程式」對照不會悄悄過期</td><td><code>CodeTraceMapTest</code></td></tr>
       </table>
     </details>
 

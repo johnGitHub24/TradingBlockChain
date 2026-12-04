@@ -29,8 +29,9 @@
         "    TradingAccount account = tradingAccountRepository.save(new TradingAccount(user.getId()));",
         "",
         "    // getOrCreate：有就取用、沒有才建立，重複呼叫不會多出第二個錢包",
-        "    walletService.getOrCreate(account.getId(), \"USDT\");   // quote：用來買",
-        "    walletService.getOrCreate(account.getId(), \"BTC\");    // base：用來賣",
+        "    // 交易對 BTC/USDT＝用 USDT 買賣 BTC，所以每個帳戶開戶就先備好兩個錢包：",
+        "    walletService.getOrCreate(account.getId(), \"USDT\");   // quote（報價資產）：付款用的錢；買 BTC 時凍結它",
+        "    walletService.getOrCreate(account.getId(), \"BTC\");    // base（基礎資產）：被買賣的商品；賣 BTC 時凍結它",
         "",
         "    blockchainLedgerService.appendBlock(\"OPEN_ACCOUNT accountId=\" + account.getId() + ...);  // 上鏈留痕",
         "    auditService.record(user.getId(), \"ACCOUNT_CREATE\", \"accountId=\" + account.getId());      // 稽核留痕",
@@ -196,6 +197,1040 @@
         "Bob：balance 1、frozen 0 → 凍 0.5 之後 balance 1、frozen 0.5、可用 0.5。",
         "凍結後不能再拿去別處用：下一張掛單也是比「可用」，Bob 再掛 0.6 BTC 會因可用只剩 0.5 被拒絕。",
         "這是最後一道防線：風控檢查和真正凍結之間可能被別的請求搶先，所以這裡再檢查一次，並搭配 @Version 樂觀鎖。"
+      ]
+    },
+    "matching.MatchingEngine#match": {
+      "title": "撮合主迴圈：找對手 → 排序 → 逐筆成交",
+      "code": [
+        "@Transactional   // 撮合、錢包、帳本、Outbox 同成同敗",
+        "public List<Trade> match(TradeOrder incoming) {",
+        "    OrderSide opposite = incoming.getSide() == OrderSide.BUY ? OrderSide.SELL : OrderSide.BUY;   // 買單找賣單、賣單找買單",
+        "    List<TradeOrder> resting = tradeOrderRepository",
+        "            .findBySymbolAndSideAndStatusIn(incoming.getSymbol(), opposite,",
+        "                    EnumSet.of(OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED))   // 簿上還能成交的單",
+        "            .stream()",
+        "            .sorted(PriceTimePriority.restingComparator(incoming.getSide()))      // 價格優先、時間優先",
+        "            .toList();",
+        "",
+        "    for (TradeOrder maker : resting) {",
+        "        if (!incoming.isBookable() || incoming.remaining().signum() == 0) break;   // 新單已成交完就停",
+        "        TradeOrder buy  = incoming.getSide() == OrderSide.BUY  ? incoming : maker;",
+        "        TradeOrder sell = incoming.getSide() == OrderSide.SELL ? incoming : maker;",
+        "        if (!PriceTimePriority.pricesCross(buy, sell)) break;   // 買價 < 賣價：最好的對手都談不攏，後面只會更差",
+        "        BigDecimal qty = incoming.remaining().min(maker.remaining());   // 取較小的剩餘量：部分成交就是這樣來的",
+        "        BigDecimal tradePrice = maker.getPrice();                       // 成交價 = 簿上單（maker）的價格",
+        "        trades.add(settle(buy, sell, tradePrice, qty));                 // 結算這一筆",
+        "    }",
+        "    tradeOrderRepository.save(incoming);",
+        "    return trades;",
+        "}"
+      ],
+      "notes": [
+        "排序之後第一個對手就是「最划算」的：買單先碰到最低價的賣單，賣單先碰到最高價的買單。",
+        "遇到第一個價格談不攏的就 break：簿上已按價格排好，後面的只會更差，不用再看。",
+        "成交量取 min(新單剩餘, 簿上剩餘)：誰剩得少就以誰為準，另一邊若還有剩就是部分成交（PARTIALLY_FILLED）。",
+        "成交價取簿上單的價格（maker），不是新單的價格：Alice 限價買 51,000 碰到 Bob 賣 50,000，會以 50,000 成交。",
+        "整個撮合與結算在同一個 @Transactional：中途任何一筆結算丟例外，整批成交一起回滾。"
+      ]
+    },
+    "matching.PriceTimePriority#restingComparator": {
+      "title": "排序規則：價格優先、同價時間優先",
+      "code": [
+        "public static Comparator<TradeOrder> restingComparator(OrderSide incomingSide) {",
+        "    if (incomingSide == OrderSide.BUY) {      // 新單是買 → 簿上對手是賣單",
+        "        return Comparator",
+        "                .comparing(TradeOrder::getPrice)           // 賣價低的優先",
+        "                .thenComparing(TradeOrder::getCreatedAt)   // 同價 → 先掛的優先（時間優先）",
+        "                .thenComparing(TradeOrder::getId);         // 連時間都相同 → 用 id 當最後依據，結果才穩定",
+        "    }",
+        "    return Comparator                         // 新單是賣 → 簿上對手是買單",
+        "            .comparing(TradeOrder::getPrice, Comparator.reverseOrder())   // 買價高的優先",
+        "            .thenComparing(TradeOrder::getCreatedAt)",
+        "            .thenComparing(TradeOrder::getId);",
+        "}"
+      ],
+      "notes": [
+        "Price-Time Priority：先比價格，同價再比誰先掛。Bob 的 50,000 排在簿上賣單的第一位。",
+        "這是純函式，不碰資料庫，所以可以單獨用單元測試驗證（PriceTimePriorityTest）。",
+        "最後加上 id 是為了排序結果穩定：同一刻掛出的兩張單，每次排出來的順序都一樣。"
+      ]
+    },
+    "matching.PriceTimePriority#pricesCross": {
+      "title": "價格交叉：買價 ≥ 賣價才能成交",
+      "code": [
+        "public static boolean pricesCross(TradeOrder buy, TradeOrder sell) {",
+        "    return buy.getPrice().compareTo(sell.getPrice()) >= 0;   // 買價 ≥ 賣價 → 雙方的條件都滿足",
+        "}"
+      ],
+      "notes": [
+        "Alice 買 51,000、Bob 賣 50,000：51,000 ≥ 50,000，價格交叉，可成交。",
+        "如果是買 49,000、賣 50,000，雙方都不願讓價，不成交，單子留在簿上等待。",
+        "撮合迴圈每一輪都檢查一次；不交叉就停止，不會繼續往後找。"
+      ]
+    },
+    "matching.MatchingEngine#settle": {
+      "title": "結算一筆成交：改兩邊錢包、記成交、記帳、發通知",
+      "code": [
+        "private Trade settle(TradeOrder buy, TradeOrder sell, BigDecimal price, BigDecimal quantity) {",
+        "    buy.applyFill(quantity);     // ① 兩張單各自記錄成交量，並更新狀態",
+        "    sell.applyFill(quantity);",
+        "",
+        "    BigDecimal notional = price.multiply(quantity).setScale(8, RoundingMode.HALF_UP);            // 成交名目 = 成交價 × 量",
+        "    BigDecimal reserved = buy.getPrice().multiply(quantity).setScale(8, RoundingMode.HALF_UP);   // 買方當初凍的 = 限價 × 量",
+        "",
+        "    // ② 買方：用掉凍結的 USDT，拿到 BTC",
+        "    buyQuote.consumeFrozen(notional);                      // 成交金額從凍結扣掉（balance 同步減少）",
+        "    if (reserved.compareTo(notional) > 0) {",
+        "        buyQuote.unfreeze(reserved.subtract(notional));    // 限價比成交價高 → 把多凍的差額退回可用",
+        "    }",
+        "    buyBase.credit(quantity);",
+        "",
+        "    // ③ 賣方：用掉凍結的 BTC，拿到 USDT",
+        "    sellBase.consumeFrozen(quantity);",
+        "    sellQuote.credit(notional);",
+        "",
+        "    Trade trade = tradeRepository.save(new Trade(...));    // ④ 寫成交紀錄",
+        "    ledgerService.post(List.of(                              // ⑤ 雙式記帳：四列、合計 0",
+        "        new LedgerLineDraft(buyAccountId,  quote, notional.negate(), \"buy pay quote\"),",
+        "        new LedgerLineDraft(buyAccountId,  base,  quantity,          \"buy receive base\"),",
+        "        new LedgerLineDraft(sellAccountId, base,  quantity.negate(), \"sell pay base\"),",
+        "        new LedgerLineDraft(sellAccountId, quote, notional,          \"sell receive quote\")), ref, ...);",
+        "    outboxService.enqueue(\"trades\", String.valueOf(trade.getId()), \"TRADE ...\");   // ⑥ Outbox 通知",
+        "    return trade;",
+        "}"
+      ],
+      "notes": [
+        "Alice 買 0.1 @ 51,000、簿上賣 50,000：成交名目 5,000；當初凍了 5,100；用掉 5,000，退回差額 100（價格改善）。",
+        "賣方 Bob：消耗凍結的 0.1 BTC、收到 5,000 USDT；剩下的 0.4 BTC 仍然凍在掛單上。",
+        "四列分錄合計為 0：Alice USDT −5,000、Alice BTC +0.1、Bob BTC −0.1、Bob USDT +5,000。",
+        "錢包、成交紀錄、帳本、Outbox 都在撮合的同一個交易裡：不會出現「錢包變了、帳本沒記」。"
+      ]
+    },
+    "domain.Wallet#consumeFrozen": {
+      "title": "成交付款：同時扣凍結與餘額",
+      "code": [
+        "public void consumeFrozen(BigDecimal amount) {",
+        "    requirePositive(amount);",
+        "    if (frozenBalance.compareTo(amount) < 0 || balance.compareTo(amount) < 0) {",
+        "        throw new IllegalStateException(\"cannot consume frozen for \" + asset);   // 凍結或餘額不夠扣 → 帳務不一致，拒絕",
+        "    }",
+        "    this.frozenBalance = this.frozenBalance.subtract(amount);   // 凍結扣掉",
+        "    this.balance = this.balance.subtract(amount);               // 餘額也同步扣掉＝錢真的付出去了",
+        "}"
+      ],
+      "notes": [
+        "和 unfreeze 不同：unfreeze 只扣 frozen（錢還在，回到可用）；consumeFrozen 兩個都扣（錢離開錢包）。",
+        "Alice 付 5,000 USDT：frozen 5,100 → 100、balance 10,000 → 5,000；再退差額 100 後 frozen 0、可用 5,000。",
+        "不夠扣丟 IllegalStateException（回 409）：代表帳務狀態不一致，而不是使用者輸入錯誤。"
+      ]
+    },
+    "domain.Wallet#unfreeze": {
+      "title": "解凍：只減 frozen，錢回到可用",
+      "code": [
+        "public void unfreeze(BigDecimal amount) {",
+        "    requirePositive(amount);",
+        "    if (frozenBalance.compareTo(amount) < 0) {",
+        "        throw new IllegalStateException(\"cannot unfreeze more than frozen for \" + asset);   // 不能解凍比凍結還多",
+        "    }",
+        "    this.frozenBalance = this.frozenBalance.subtract(amount);   // 只減 frozen；balance 不變",
+        "}"
+      ],
+      "notes": [
+        "錢本來就在 balance 裡，解凍只是解除「保留」，可用餘額（balance − frozen）因此變多。",
+        "兩個用途：成交後退回價格改善的差額（Alice 的 100）、取消掛單時退回剩餘（Bob 的 0.4 BTC）。"
+      ]
+    },
+    "domain.Wallet#credit": {
+      "title": "成交收款：直接加到 balance",
+      "code": [
+        "public void credit(BigDecimal amount) {",
+        "    requirePositive(amount);",
+        "    this.balance = this.balance.add(amount);   // 成交收到的資產直接入帳，立刻可用",
+        "}"
+      ],
+      "notes": [
+        "和 deposit 一樣只加 balance；差別是語意：deposit 是外部入金，credit 是成交收款。",
+        "Alice 收到 0.1 BTC、Bob 收到 5,000 USDT 都是 credit。",
+        "收到的資產沒有被凍結，成交後可以馬上拿去掛新單。"
+      ]
+    },
+    "domain.TradeOrder#applyFill": {
+      "title": "套用成交量：狀態由數量推導",
+      "code": [
+        "public void applyFill(BigDecimal fillQty) {",
+        "    if (fillQty == null || fillQty.signum() <= 0) throw new IllegalArgumentException(\"fillQty must be positive\");",
+        "    if (fillQty.compareTo(remaining()) > 0) throw new IllegalStateException(\"fill exceeds remaining\");   // 不能成交超過剩餘",
+        "    this.filledQuantity = this.filledQuantity.add(fillQty);",
+        "    if (remaining().signum() == 0) {",
+        "        this.status = OrderStatus.FILLED;             // 剩 0 → 全部成交",
+        "    } else {",
+        "        this.status = OrderStatus.PARTIALLY_FILLED;   // 還有剩 → 部分成交，留在簿上",
+        "    }",
+        "}",
+        "",
+        "public BigDecimal remaining() {",
+        "    return quantity.subtract(filledQuantity);   // 剩餘量 = 委託量 − 已成交量",
+        "}"
+      ],
+      "notes": [
+        "Alice 買 0.1 全部成交 → FILLED；Bob 賣 0.5 只成交 0.1 → PARTIALLY_FILLED（成交 0.1／0.5，剩 0.4）。",
+        "狀態是由成交量推導出來的，不是從外面指定，所以狀態和數量不會對不上。",
+        "PARTIALLY_FILLED 的單仍留在簿上，之後還能被撮合，也能被取消。"
+      ]
+    },
+    "controller.OrderController#cancel": {
+      "title": "取消入口：只轉手",
+      "code": [
+        "@DeleteMapping(\"/{id}\")",
+        "public OrderResponse cancel(@PathVariable Long id) {",
+        "    return orderService.cancel(id);   // 只轉手；歸屬檢查與業務都在 Service",
+        "}"
+      ],
+      "notes": [
+        "DELETE /api/orders/{id}：用路徑上的 id 指定要取消哪張單。",
+        "這一層不檢查是誰的單；歸屬檢查在 OrderService#cancel 內（requireOwnsAccount），取消別人的單會得到 403。"
+      ]
+    },
+    "service.OrderService#cancel": {
+      "title": "取消委託：改狀態 → 解凍剩餘 → 上鏈 → 稽核",
+      "code": [
+        "@Transactional   // 改狀態、解凍、上鏈同成同敗",
+        "public OrderResponse cancel(Long orderId) {",
+        "    TradeOrder order = tradeOrderRepository.findById(orderId)",
+        "            .orElseThrow(() -> new IllegalArgumentException(\"order not found\"));",
+        "    ownershipGuard.requireOwnsAccount(order.getAccountId());   // 只能取消自己的單",
+        "    BigDecimal remaining = order.remaining();                  // 先記下剩餘量（取消後狀態會變）",
+        "    order.cancel();                                            // 狀態 → CANCELLED（已成交／已取消的會丟例外）",
+        "    tradeOrderRepository.save(order);",
+        "",
+        "    if (remaining.signum() > 0) {                              // 有剩餘才需要解凍",
+        "        if (order.getSide() == OrderSide.BUY) {",
+        "            walletService.unfreeze(accountId, quote, order.getPrice().multiply(remaining));   // 買單：退回 價 × 剩餘量 的 USDT",
+        "        } else {",
+        "            walletService.unfreeze(accountId, base, remaining);                               // 賣單：退回剩餘的 BTC",
+        "        }",
+        "    }",
+        "    blockchainLedgerService.appendBlock(\"CANCEL orderId=\" + order.getId());",
+        "    orderBookCache.evict(order.getSymbol());                   // 訂單簿快取失效",
+        "    auditService.record(order.getAccountId(), \"ORDER_CANCEL\", \"orderId=\" + order.getId());",
+        "    return toResponse(order);",
+        "}"
+      ],
+      "notes": [
+        "Bob 取消剩餘：remaining = 0.4 → 解凍 0.4 BTC → 回到可用；狀態變 CANCELLED。",
+        "已成交的 0.1 不會被退回或撤銷：取消只影響「還沒成交的剩餘」。",
+        "買單解凍的金額用「委託價 × 剩餘量」，和當初凍結時的算法一致。",
+        "先改狀態、後解凍：如果狀態不允許取消（例如已 FILLED），會在解凍之前就丟例外，不會多退錢。"
+      ]
+    },
+    "domain.TradeOrder#cancel": {
+      "title": "訂單狀態機的守門：只有未完成的單能取消",
+      "code": [
+        "public void cancel() {",
+        "    if (status == OrderStatus.FILLED || status == OrderStatus.CANCELLED) {",
+        "        throw new IllegalStateException(\"cannot cancel order in status \" + status);   // 已完成或已取消 → 不能再取消",
+        "    }",
+        "    this.status = OrderStatus.CANCELLED;   // OPEN／PARTIALLY_FILLED 才能走到這裡",
+        "}"
+      ],
+      "notes": [
+        "只有 OPEN 與 PARTIALLY_FILLED 能取消。",
+        "重複取消同一張單會得到 409（IllegalStateException → conflict），而且因為例外在解凍之前，不會重複解凍。",
+        "取消後 isBookable() 為 false，撮合引擎不會再撿到它。"
+      ]
+    },
+    "service.WalletService#unfreeze": {
+      "title": "解凍的 Service：取錢包 → 交給實體 → 存檔",
+      "code": [
+        "@Transactional",
+        "public void unfreeze(Long accountId, String asset, BigDecimal amount) {",
+        "    Wallet w = getOrCreate(accountId, asset);",
+        "    w.unfreeze(amount);            // 規則在實體：不能解凍超過已凍結",
+        "    walletRepository.save(w);",
+        "}"
+      ],
+      "notes": [
+        "和 freeze 對稱：Service 只負責取錢包、呼叫實體方法、存檔。",
+        "目前由取消掛單（OrderService#cancel）呼叫；成交時退差額則是 MatchingEngine#settle 直接操作錢包實體。"
+      ]
+    },
+    "service.DoubleEntryLedgerService#post": {
+      "title": "雙式記帳：整組分錄加總必須為 0",
+      "code": [
+        "@Transactional",
+        "public List<LedgerEntry> post(List<LedgerLineDraft> lines, String referenceId, String chainSummary) {",
+        "    if (lines == null || lines.size() < 2) {",
+        "        throw new IllegalArgumentException(\"double-entry requires at least two lines\");   // 至少要有付出與收進兩列",
+        "    }",
+        "    BigDecimal sum = lines.stream().map(LedgerLineDraft::amount).reduce(BigDecimal.ZERO, BigDecimal::add);",
+        "    if (sum.compareTo(BigDecimal.ZERO) != 0) {",
+        "        throw new IllegalStateException(\"ledger not balanced: sum=\" + sum);   // 不平衡 → 整筆回滾",
+        "    }",
+        "    for (LedgerLineDraft line : lines) {",
+        "        ledgerEntryRepository.save(new LedgerEntry(line.accountId(), line.asset(), line.amount(), referenceId, line.memo()));",
+        "    }",
+        "    blockchainLedgerService.appendBlock(chainSummary);   // 分錄都寫完，才在 Hash Chain 加一個區塊",
+        "    return saved;",
+        "}"
+      ],
+      "notes": [
+        "金額為正是收進、為負是付出；一組分錄加總必須剛好是 0，否則丟 ledger not balanced。",
+        "例外會讓交易回滾：分錄一列都不會留下，不會有「記了一半」的帳。",
+        "這個服務只有新增分錄的路徑，沒有修改或刪除；要更正帳務，應該追加反向分錄。",
+        "最後呼叫 appendBlock：每次過帳，Hash Chain 就多一個區塊。"
+      ]
+    },
+    "service.BlockchainLedgerService#appendBlock": {
+      "title": "新增區塊：接在鏈尾，hash 包含前一塊",
+      "code": [
+        "@Transactional",
+        "public Block appendBlock(String transactionData) {",
+        "    var tip = blockRepository.findTopByOrderByBlockIndexDesc();                    // 目前的鏈尾",
+        "    long nextIndex = tip.map(b -> b.getBlockIndex() + 1).orElse(1L);               // 沒有區塊就從 1 開始",
+        "    String previousHash = tip.map(Block::getCurrentHash).orElse(Block.GENESIS_HASH);   // 接在前一塊的 hash 後面",
+        "    long timestamp = System.currentTimeMillis();",
+        "    String currentHash = BlockHashCalculator.calculateHash(nextIndex, previousHash, transactionData, timestamp);",
+        "    return blockRepository.save(new Block(nextIndex, previousHash, currentHash, transactionData, timestamp));",
+        "}"
+      ],
+      "notes": [
+        "每個區塊記著「前一塊的 hash」串成一條鏈：改掉中間任何一塊，後面所有區塊的 previousHash 都對不上。",
+        "第一塊接在固定的起始值 GENESIS_HASH 後面。",
+        "這是教學用 Hash Chain：只有一個系統寫入，沒有挖礦、沒有多節點共識。"
+      ]
+    },
+    "blockchain.BlockHashCalculator#calculateHash": {
+      "title": "區塊 hash 怎麼算：四個欄位串起來做 SHA-256",
+      "code": [
+        "public static String calculateHash(long index, String previousHash, String transactionData, long timestamp) {",
+        "    String data = index + previousHash + transactionData + timestamp;   // 四個欄位串在一起",
+        "    return HashUtil.sha256(data);                                        // 再算 SHA-256",
+        "}"
+      ],
+      "notes": [
+        "雜湊輸入 = 序號 + 前一塊 hash + 交易摘要 + 時間戳；任何一個欄位被改，算出來的 hash 就完全不同。",
+        "寫成純函式（靜態方法、不碰資料庫）：建立區塊與驗證時用同一份算法，也方便單元測試（BlockHashCalculatorTest）。"
+      ]
+    },
+    "blockchain.HashUtil#sha256": {
+      "title": "SHA-256：字串進、64 字元 hex 出",
+      "code": [
+        "public static String sha256(String data) {",
+        "    try {",
+        "        MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");",
+        "        byte[] hash = digest.digest(data.getBytes(StandardCharsets.UTF_8));   // 固定 UTF-8，不同機器結果才一致",
+        "        return HexFormat.of().formatHex(hash);                                // 轉成 64 字元小寫 hex",
+        "    } catch (NoSuchAlgorithmException e) {",
+        "        throw new IllegalStateException(\"SHA-256 not available\", e);",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "SHA-256 是單向的：相同輸入永遠得到相同輸出，但不能從 hash 反推原文。",
+        "固定使用 UTF-8，避免不同平台預設編碼不同，造成同一份資料算出不同的 hash。",
+        "輸出是 64 個字元（256 位元的 16 進位表示）。"
+      ]
+    },
+    "controller.BlockchainController#verify": {
+      "title": "驗證入口：公開的 GET",
+      "code": [
+        "@GetMapping(\"/verify\")",
+        "public ChainVerifyResponse verify() {",
+        "    return blockchainLedgerService.verify();   // 只轉手；GET /api/blockchain/verify 不需要登入",
+        "}"
+      ],
+      "notes": [
+        "回傳 valid、區塊數與訊息（例如 chain intact）。",
+        "這是公開查詢（SecurityConfig 對 GET /api/blockchain/** 放行）：任何人都能驗證帳本有沒有被竄改。"
+      ]
+    },
+    "service.BlockchainLedgerService#verify": {
+      "title": "驗證整條鏈：序號、previousHash、重算 hash",
+      "code": [
+        "@Transactional(readOnly = true)",
+        "public ChainVerifyResponse verify() {",
+        "    List<Block> blocks = blockRepository.findAllByOrderByBlockIndexAsc();",
+        "    if (blocks.isEmpty()) return new ChainVerifyResponse(true, 0, \"empty chain\");",
+        "    String expectedPrev = Block.GENESIS_HASH;",
+        "    long expectedIndex = 1;",
+        "    for (Block block : blocks) {",
+        "        if (block.getBlockIndex() != expectedIndex)              // ① 序號不連續 → 有人刪掉中間的區塊",
+        "            return new ChainVerifyResponse(false, blocks.size(), \"index gap at expected \" + expectedIndex);",
+        "        if (!expectedPrev.equals(block.getPreviousHash()))       // ② previousHash 對不上 → 鏈被拆開",
+        "            return new ChainVerifyResponse(false, blocks.size(), \"previousHash mismatch at block \" + block.getBlockIndex());",
+        "        String recalculated = BlockHashCalculator.calculateHash(block.getBlockIndex(), block.getPreviousHash(),",
+        "                block.getTransactionData(), block.getTimestamp());   // ③ 用同一個算法重算",
+        "        if (!recalculated.equals(block.getCurrentHash()))        // 重算結果和存的不同 → 內容被改過",
+        "            return new ChainVerifyResponse(false, blocks.size(), \"hash mismatch at block \" + block.getBlockIndex());",
+        "        expectedPrev = block.getCurrentHash();",
+        "        expectedIndex++;",
+        "    }",
+        "    return new ChainVerifyResponse(true, blocks.size(), \"chain intact\");",
+        "}"
+      ],
+      "notes": [
+        "從第 1 塊逐塊檢查三件事：序號連續、previousHash 對得上、重算 hash 與存的一致。",
+        "有人直接改資料庫裡區塊 #3 的交易摘要 → 重算出來的 hash 和存的不同 → 回 valid=false，並指出是哪一塊（hash mismatch at block 3）。",
+        "只能「發現」竄改，不能「阻止」竄改：這是教學版 Hash Chain，沒有多節點共識。",
+        "readOnly 交易：只讀不寫，驗證本身不會改資料。"
+      ]
+    },
+    "common.GlobalExceptionHandler#handleIllegal": {
+      "title": "風控拒絕怎麼變成 HTTP 400",
+      "code": [
+        "@ExceptionHandler(IllegalArgumentException.class)",
+        "public ProblemDetail handleIllegal(IllegalArgumentException ex) {",
+        "    ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);   // → 400",
+        "    pd.setTitle(\"bad request\");",
+        "    pd.setDetail(ex.getMessage());   // 把風控丟出的訊息直接給使用者，例如 quantity below minimum",
+        "    return pd;",
+        "}"
+      ],
+      "notes": [
+        "風控與驗證用 IllegalArgumentException 表示「使用者給的資料不行」，統一在這裡轉成 400 並附上原因。",
+        "例外一路丟出去、交易回滾：被拒絕的單不會凍結資金、也不會落單。",
+        "同一個類別還對應：IllegalStateException → 409（狀態衝突）、樂觀鎖失敗 → 409（concurrent update，請重試）。",
+        "錯誤格式用 ProblemDetail（RFC 7807 標準錯誤格式）。"
+      ]
+    },
+    "controller.OrderController#place": {
+      "title": "下單入口：Idempotency-Key 的重送回放",
+      "code": [
+        "@PostMapping",
+        "public ResponseEntity<OrderResponse> place(",
+        "        @Valid @RequestBody PlaceOrderRequest request,",
+        "        @RequestHeader(value = \"Idempotency-Key\", required = false) String idempotencyKey) {",
+        "    var existing = idempotencyService.find(idempotencyKey);",
+        "    if (existing.isPresent()) {   // 同一個 key 重送 → 回放第一次的回應",
+        "        OrderResponse body = idempotencyService.readBody(existing.get(), OrderResponse.class);",
+        "        return ResponseEntity.status(existing.get().getResponseStatus()).body(body);",
+        "    }",
+        "    OrderResponse body = orderService.place(request);                            // 第一次才真的下單",
+        "    idempotencyService.save(idempotencyKey, HttpStatus.CREATED.value(), body);   // 成功之後才記錄（201）",
+        "    return ResponseEntity.status(HttpStatus.CREATED).body(body);",
+        "}"
+      ],
+      "notes": [
+        "k1 第一次：下單成功（凍結一次、一張單），並把回應存起來。",
+        "k1 重送：直接回放存好的回應，不會再凍結、也不會多一張單。",
+        "只在成功之後才儲存 key：失敗的請求（例如風控拒絕）不會佔用 key，修正後可以用同一個 key 再試。",
+        "沒帶 Idempotency-Key 就不做重複判斷；要防重送，客戶端必須帶 key。"
+      ]
+    },
+    "service.IdempotencyService#find": {
+      "title": "查有沒有處理過：有 key 才查",
+      "code": [
+        "@Transactional(readOnly = true)",
+        "public Optional<IdempotencyKey> find(String requestKey) {",
+        "    if (requestKey == null || requestKey.isBlank()) {",
+        "        return Optional.empty();   // 沒帶 key → 視為沒來過，照常處理",
+        "    }",
+        "    return repository.findByRequestKey(requestKey);",
+        "}"
+      ],
+      "notes": [
+        "沒帶 Idempotency-Key 的請求完全不做重複判斷。",
+        "key 存在資料庫（IdempotencyKey 資料表），不是 JVM 記憶體裡的快取。"
+      ]
+    },
+    "service.IdempotencyService#save": {
+      "title": "記住這次的回應（狀態碼＋JSON），之後原樣回放",
+      "code": [
+        "@Transactional",
+        "public void save(String requestKey, int status, Object body) {",
+        "    if (requestKey == null || requestKey.isBlank()) return;   // 沒 key 就不存",
+        "    String json = objectMapper.writeValueAsString(body);      // 回應轉成 JSON 字串（失敗會丟 IllegalStateException）",
+        "    repository.save(new IdempotencyKey(requestKey, status, json));   // 連 HTTP 狀態碼一起存",
+        "}",
+        "",
+        "public <T> T readBody(IdempotencyKey key, Class<T> type) {",
+        "    return objectMapper.readValue(key.getResponseBody(), type);      // 回放時還原成物件",
+        "}"
+      ],
+      "notes": [
+        "存的是「當時的回應」（狀態碼 + JSON 本文）；回放時原樣還給客戶端，所以兩次拿到的結果完全一樣。",
+        "save 與 readBody 是一對：一個序列化、一個反序列化（簡化後的示意；實際程式有處理 JSON 例外）。"
+      ]
+    },
+    "service.AuditService#record": {
+      "title": "稽核紀錄：誰、做了什麼、細節",
+      "code": [
+        "@Transactional",
+        "public void record(Long actorId, String action, String detail) {",
+        "    auditLogRepository.save(new AuditLog(actorId, action, detail));   // 誰（actorId）做了什麼（action）細節（detail）",
+        "}"
+      ],
+      "notes": [
+        "每個重要操作都呼叫一次：ACCOUNT_CREATE、DEPOSIT、ORDER_PLACE、ORDER_CANCEL、CHAIN_DEPOSIT、CHAIN_TRANSFER…",
+        "和業務在同一個交易裡：操作成功才有稽核紀錄，操作回滾時紀錄也一起回滾。",
+        "這個服務只有新增的方法，沒有更新或刪除。"
+      ]
+    },
+    "controller.AuthController#login": {
+      "title": "登入：驗密碼 → 簽發 JWT",
+      "code": [
+        "@PostMapping(\"/login\")",
+        "public TokenResponse login(@Valid @RequestBody LoginRequest request) {",
+        "    UserAccount user = userAccountRepository.findByUsername(request.username())",
+        "            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, \"bad credentials\"));   // 找不到人",
+        "    if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {",
+        "        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, \"bad credentials\");                    // 密碼錯 → 同一則訊息",
+        "    }",
+        "    Long accountId = tradingAccountRepository.findByUserId(user.getId()).map(TradingAccount::getId)",
+        "            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, \"account missing\"));",
+        "    String token = jwtTokenProvider.generateToken(user.getUsername(), List.of(\"ROLE_USER\"));   // 簽發 JWT",
+        "    return TokenResponse.bearer(token, user.getUsername(), accountId);",
+        "}"
+      ],
+      "notes": [
+        "帳號不存在與密碼錯誤都回同一則 401「bad credentials」，不讓外人用回應差異猜出哪些帳號存在。",
+        "密碼用 passwordEncoder.matches 比對雜湊，資料庫裡沒有明文密碼。",
+        "成功後回傳 token 與 accountId；之後的請求把 token 放在 Authorization: Bearer 標頭。",
+        "POST /api/auth/login 是公開端點（SecurityConfig 放行）。"
+      ]
+    },
+    "security.JwtTokenProvider#generateToken": {
+      "title": "簽發 JWT：subject＋roles＋到期時間＋簽章",
+      "code": [
+        "public String generateToken(String username, List<String> roles) {",
+        "    Date now = new Date();",
+        "    return Jwts.builder()",
+        "            .subject(username)                                    // 這張 token 屬於誰",
+        "            .claim(\"roles\", roles)                                // 角色（ROLE_USER）",
+        "            .issuedAt(now)",
+        "            .expiration(new Date(now.getTime() + expirationMs))   // 到期時間",
+        "            .signWith(key)                                        // 用密鑰簽章（HMAC）：內容被改就驗不過",
+        "            .compact();",
+        "}"
+      ],
+      "notes": [
+        "JWT 由三段組成：標頭、內容（subject／roles／到期時間）、簽章；簽章用伺服器密鑰（HMAC）產生。",
+        "內容只是 Base64 編碼，不是加密：不要把敏感資料放進 token。",
+        "密鑰來自設定檔（app.jwt.secret，由 .env 提供）；Demo 密鑰不可用於正式環境。"
+      ]
+    },
+    "security.JwtAuthenticationFilter": {
+      "title": "每個請求先過這個 Filter：認出你是誰",
+      "code": [
+        "@Component",
+        "public class JwtAuthenticationFilter extends OncePerRequestFilter {   // 每個請求只執行一次",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,",
+        "                                    FilterChain filterChain) throws ServletException, IOException {",
+        "        String token = resolveToken(request);   // 從 Authorization: Bearer xxx 取出 token",
+        "        if (token != null && tokenProvider.validateToken(token)                        // 簽章與效期正確",
+        "                && SecurityContextHolder.getContext().getAuthentication() == null) {   // 且還沒有其他方式驗證過",
+        "            String username = tokenProvider.getUsername(token);",
+        "            List<SimpleGrantedAuthority> authorities = tokenProvider.getRoles(token).stream()",
+        "                    .map(SimpleGrantedAuthority::new).toList();",
+        "            SecurityContextHolder.getContext().setAuthentication(",
+        "                    new UsernamePasswordAuthenticationToken(username, null, authorities));   // 登記「這個請求是 alice」",
+        "        }",
+        "        filterChain.doFilter(request, response);   // 無論有沒有 token 都繼續往下走",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "Filter 只負責「認出你是誰」：token 有效就登記身分；沒有 token 或無效就直接放行，由後面的授權規則決定要不要擋。",
+        "和 HTTP Basic 並存：已經用 Basic 驗證過就不覆蓋（getAuthentication() == null 才寫入）。",
+        "token 無效不會丟例外，只是不登記身分，所以受保護的 API 會回 401。"
+      ]
+    },
+    "security.JwtTokenProvider#validateToken": {
+      "title": "驗 token：簽章對不對、有沒有過期",
+      "code": [
+        "public boolean validateToken(String token) {",
+        "    try {",
+        "        parse(token);   // 驗簽章＋檢查有沒有過期；有問題就丟例外",
+        "        return true;",
+        "    } catch (JwtException | IllegalArgumentException ex) {",
+        "        log.debug(\"JWT invalid: {}\", ex.getMessage());",
+        "        return false;   // 不把例外丟給外面，只回 false",
+        "    }",
+        "}",
+        "",
+        "private Claims parse(String token) {",
+        "    return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();",
+        "}"
+      ],
+      "notes": [
+        "驗兩件事：簽章是不是伺服器簽的（內容有沒有被改）、有沒有過期。",
+        "竄改過的 token、過期的 token、亂寫的字串，全部都是 false。"
+      ]
+    },
+    "security.JwtTokenProvider#getUsername": {
+      "title": "取出 token 裡的使用者名稱",
+      "code": [
+        "public String getUsername(String token) {",
+        "    return parse(token).getSubject();   // subject＝登入時放進去的 username",
+        "}"
+      ],
+      "notes": [
+        "只應該在 validateToken 通過之後呼叫；Filter 就是先驗證再取用。",
+        "這個 username 之後會被 AccountOwnershipGuard 用來查「這個人擁有哪個帳戶」。"
+      ]
+    },
+    "security.SecurityConfig": {
+      "title": "哪些 API 公開、哪些要登入",
+      "code": [
+        "http.csrf(AbstractHttpConfigurer::disable)",
+        "    .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))   // 不用 session，每個請求都靠憑證",
+        "    .authorizeHttpRequests(auth -> auth",
+        "        .requestMatchers(\"/actuator/health\", ...).permitAll()                          // 健康檢查、靜態頁公開",
+        "        .requestMatchers(HttpMethod.GET, \"/api/orderbook/**\", \"/api/trades/**\", \"/api/blockchain/**\").permitAll()   // 行情與鏈驗證公開",
+        "        .requestMatchers(HttpMethod.POST, \"/api/accounts\", \"/api/auth/login\").permitAll()   // 開戶、登入公開",
+        "        .requestMatchers(\"/api/**\").authenticated()   // 其餘 API 都要驗證 → 沒憑證回 401",
+        "        .anyRequest().permitAll())",
+        "    .httpBasic(Customizer.withDefaults())            // 支援 HTTP Basic",
+        "    .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);   // 也支援 Bearer JWT"
+      ],
+      "notes": [
+        "規則由上往下比對，先符合的先生效：公開路徑列在前面，最後的 /api/** 才要求驗證。",
+        "STATELESS：伺服器不記 session，每個請求都要帶憑證（Basic 或 Bearer）。",
+        "CSRF 關閉：驗證靠客戶端明確帶的標頭，不靠瀏覽器自動夾帶的 cookie（CSRF 主要針對 cookie session）。",
+        "前台目前主要用 HTTP Basic；Bearer JWT 已可用，但還不是唯一的登入流程（見頁面「尚未完成」）。"
+      ]
+    },
+    "security.AccountOwnershipGuard#requireOwnsAccount": {
+      "title": "BOLA 防護：這個帳戶是不是你的？",
+      "code": [
+        "public void requireOwnsAccount(Long accountId) {",
+        "    Authentication auth = SecurityContextHolder.getContext().getAuthentication();",
+        "    if (auth == null || !auth.isAuthenticated() || \"anonymousUser\".equals(auth.getPrincipal())) {",
+        "        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, \"authentication required\");   // 沒登入 → 401",
+        "    }",
+        "    UserAccount user = userAccountRepository.findByUsername(auth.getName())   // 身分來自憑證，不是請求內容",
+        "            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, \"user not found\"));",
+        "    TradingAccount account = tradingAccountRepository.findById(accountId)",
+        "            .orElseThrow(() -> new IllegalArgumentException(\"account not found\"));",
+        "    if (!account.getUserId().equals(user.getId())) {",
+        "        throw new ResponseStatusException(HttpStatus.FORBIDDEN, \"account ownership mismatch\");   // 不是你的帳戶 → 403",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "BOLA（物件層級授權失效）：登入了不代表能動任何帳戶；每個帶 accountId 的操作都要確認「這個帳戶是不是你的」。",
+        "Alice 用自己的憑證對 accountId=2（Bob）下單：account 2 的 userId 不是 Alice → 403 account ownership mismatch。",
+        "不信任請求裡的 accountId：身分來自憑證（auth.getName()），帳戶歸屬由資料庫查出來比對。",
+        "OrderService#place、OrderService#cancel、DepositService#deposit 都在一開始就呼叫它。"
+      ]
+    },
+    "outbox.OutboxService#enqueue": {
+      "title": "Outbox：先把「待通知」和業務一起寫進資料庫",
+      "code": [
+        "@Transactional   // 呼叫端已有交易時，會加入同一個交易",
+        "public void enqueue(String topic, String aggregateId, String payload) {",
+        "    outboxEventRepository.save(new OutboxEvent(topic, aggregateId, payload));   // 只寫一列待發布的事件",
+        "}"
+      ],
+      "notes": [
+        "不直接送訊息，而是先在資料庫寫一列「待通知」：和入金／成交在同一個交易提交，要嘛都成功、要嘛都沒有。",
+        "這就是 Outbox 模式：避免「資料庫已更新、通知沒發出去」或「通知發了、資料庫卻回滾」。",
+        "呼叫者：DepositService#deposit（topic=deposits）、MatchingEngine#settle（topic=trades）。"
+      ]
+    },
+    "outbox.OutboxRelay#publishBatch": {
+      "title": "Relay：定時撈未發布事件，交給 Publisher",
+      "code": [
+        "@Scheduled(fixedDelayString = \"${trading.outbox.poll-ms:2000}\")   // 每 2 秒跑一次（可用設定調整）",
+        "@Transactional",
+        "public int publishBatch() {",
+        "    List<OutboxEvent> batch = outboxEventRepository.findTop50ByPublishedFalseOrderByIdAsc();   // 最舊的 50 筆未發布事件",
+        "    for (OutboxEvent event : batch) {",
+        "        outboxPublisher.publish(event.getTopic(), event.getAggregateId(), event.getPayload());   // 交給 Publisher",
+        "        event.setPublished(true);              // 發布成功才標記",
+        "        event.setPublishedAt(Instant.now());",
+        "    }",
+        "    return batch.size();",
+        "}"
+      ],
+      "notes": [
+        "小批次（最多 50 筆）、依 id 由舊到新：事件大致照發生順序送出。",
+        "publish 丟例外時，這個方法的交易會回滾：本批的「已發布」標記全部撤銷，下一輪整批重來，所以不會漏通知。",
+        "副作用：同一批裡前面已經送出成功的事件，下一輪可能再送一次（至少一次投遞）；接收端必須能處理重複事件。",
+        "目前 Publisher 只是印日誌，換成 Kafka 之後這個重複問題才會真正出現。"
+      ]
+    },
+    "outbox.LoggingOutboxPublisher#publish": {
+      "title": "預設的 Publisher：只印日誌，不依賴 Kafka",
+      "code": [
+        "@Component",
+        "public class LoggingOutboxPublisher implements OutboxPublisher {   // 預設的「發布」實作",
+        "    @Override",
+        "    public void publish(String topic, String aggregateId, String payload) {",
+        "        String line = topic + \"|\" + aggregateId + \"|\" + payload;",
+        "        recent.add(line);                                   // 保留最近 100 筆，方便 Demo／測試檢查",
+        "        while (recent.size() > 100) recent.remove(0);",
+        "        log.info(\"OUTBOX published topic={} aggregateId={} payload={}\", topic, aggregateId, payload);",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "OutboxPublisher 是介面：Relay 只認介面，不知道訊息實際送到哪裡；目前的實作只寫日誌，沒有 Kafka 依賴。",
+        "之後要接 Kafka，新增一個 OutboxPublisher 實作取代它即可，OutboxRelay 與業務程式都不用改。",
+        "這也是頁面「尚未完成」裡「真 Kafka」那一項要動的位置。"
+      ]
+    },
+    "controller.TransferController#chainDeposit": {
+      "title": "鏈上入金入口",
+      "code": [
+        "@PostMapping(\"/chain/deposit\")   // POST /api/chain/deposit",
+        "public TransferResponse chainDeposit(@Valid @RequestBody ChainDepositRequest request) {",
+        "    return transferService.chainDeposit(request);   // 只轉手",
+        "}"
+      ],
+      "notes": [
+        "教學用入口：把資金存進合約（對應 SimpleWallet.deposit）。",
+        "路徑在 /api/** 之下，需要驗證；歸屬檢查在 Service 裡。"
+      ]
+    },
+    "service.OnChainTransferService#chainDeposit": {
+      "title": "鏈上入金：驗歸屬 → 呼叫合約 → 確認後才記帳",
+      "code": [
+        "@Transactional",
+        "public TransferResponse chainDeposit(ChainDepositRequest request) {",
+        "    ownershipGuard.requireOwnsAccount(request.accountId());                // 只能存自己的帳戶",
+        "    String address = DemoAddressBook.addressOf(request.accountId());       // 由帳戶 ID 推出鏈上地址",
+        "    ChainTransferReceipt receipt = chainGateway.deposit(address, request.amount());   // 呼叫合約 deposit（mock 或 web3）",
+        "    String transferId = \"DEP-\" + UUID.randomUUID();",
+        "    OnChainTransfer row = new OnChainTransfer(transferId, ...);",
+        "    row.markSubmitted(receipt.txHash());   // 記錄交易 hash",
+        "    if (receipt.confirmed()) {",
+        "        row.markConfirmed();               // 已確認 → 才寫帳本",
+        "        postDepositLedger(request.accountId(), request.amount(), transferId);   // 雙式記帳：金庫 −、帳戶 +",
+        "    }",
+        "    transferRepository.save(row);",
+        "    auditService.record(request.accountId(), \"CHAIN_DEPOSIT\", transferId + ...);",
+        "    return TransferResponse.from(row, chainGateway.mode());",
+        "}"
+      ],
+      "notes": [
+        "順序：先驗歸屬 → 呼叫合約 → 收到確認後才寫帳本；沒確認就不記帳。",
+        "mock 模式的收據一律是已確認；web3 模式則取決於實際節點的回應。",
+        "帳本分錄與一般入金一致：系統金庫 −、帳戶 +，合計 0。"
+      ]
+    },
+    "chain.ChainGateway": {
+      "title": "鏈上橋接介面：業務只認介面，不認實作",
+      "code": [
+        "public interface ChainGateway {",
+        "    ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount);   // 轉帳",
+        "    ChainTransferReceipt deposit(String address, BigDecimal amount);                         // 入金（對應合約 deposit）",
+        "    BigDecimal balanceOf(String address);                                                    // 查餘額",
+        "    String mode();                                                                           // \"mock\" 或 \"web3\"",
+        "}"
+      ],
+      "notes": [
+        "業務程式（OnChainTransferService）只依賴 ChainGateway，不知道背後是記憶體模擬還是真的區塊鏈節點。",
+        "預設實作是 MockChainGateway；由設定 trading.chain.mode 切換成 web3。",
+        "好處：check 與沒有節點的 Demo 不需要任何外部服務，換實作時業務程式不用改。"
+      ]
+    },
+    "chain.MockChainGateway#deposit": {
+      "title": "Mock 入金：記憶體 Map 加上金額",
+      "code": [
+        "@Component",
+        "@ConditionalOnProperty(name = \"trading.chain.mode\", havingValue = \"mock\", matchIfMissing = true)   // 預設就是 mock",
+        "public class MockChainGateway implements ChainGateway {",
+        "    private final Map<String, BigDecimal> balances = new ConcurrentHashMap<>();   // 地址 → 餘額（記憶體）",
+        "",
+        "    @Override",
+        "    public ChainTransferReceipt deposit(String address, BigDecimal amount) {",
+        "        requireAddress(address);   // 空白或零地址 → 拒絕",
+        "        requirePositive(amount);   // 金額必須 > 0",
+        "        balances.merge(normalize(address), amount, BigDecimal::add);   // 該地址餘額 + amount",
+        "        return new ChainTransferReceipt(nextHash(), true, mode());     // 假 txHash、已確認",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "不連任何節點：餘額存在記憶體 Map，交易 hash 是程式產生的假值（0xmock 開頭），所以服務重啟後 mock 餘額會歸零。",
+        "檢查規則刻意對齊 Solidity 合約：零地址、零金額一律拒絕。",
+        "把 trading.chain.mode 改成 web3，才會改走真正的節點。"
+      ]
+    },
+    "controller.TransferController#transfer": {
+      "title": "鏈上轉帳入口",
+      "code": [
+        "@PostMapping(\"/transfers\")   // POST /api/transfers",
+        "public TransferResponse transfer(@Valid @RequestBody TransferRequest request) {",
+        "    return transferService.transfer(request);   // 只轉手",
+        "}"
+      ],
+      "notes": [
+        "Service 只使用 fromAccountId、toAccountId、amount；付款與收款地址由 DemoAddressBook 對照產生，不由客戶端指定。",
+        "另有 GET /api/transfers/{transferId} 可查轉帳單狀態（同樣會檢查歸屬）。"
+      ]
+    },
+    "service.OnChainTransferService#transfer": {
+      "title": "鏈上轉帳：先驗證，再呼叫合約，確認後才記帳",
+      "code": [
+        "@Transactional",
+        "public TransferResponse transfer(TransferRequest request) {",
+        "    ownershipGuard.requireOwnsAccount(request.fromAccountId());   // ① 付款帳戶必須是自己的（BOLA）",
+        "    if (request.fromAccountId().equals(request.toAccountId())) {",
+        "        throw new IllegalArgumentException(\"from and to must differ\");   // ② 不能轉給自己",
+        "    }",
+        "    // …確認 from／to 兩個帳戶都存在…",
+        "    BigDecimal max = tradingProperties.risk().maxOrderNotional();",
+        "    if (request.amount().compareTo(max) > 0) {",
+        "        throw new IllegalArgumentException(\"amount exceeds risk maxOrderNotional=\" + max);   // ③ 金額不超過風控上限",
+        "    }",
+        "    String from = DemoAddressBook.addressOf(request.fromAccountId());   // ④ 地址由帳戶 ID 產生，不信任客戶端",
+        "    String to   = DemoAddressBook.addressOf(request.toAccountId());",
+        "    OnChainTransfer row = new OnChainTransfer(...);",
+        "    transferRepository.save(row);                                        // 先存一列轉帳單",
+        "    try {",
+        "        ChainTransferReceipt receipt = chainGateway.transfer(from, to, request.amount());   // ⑤ 呼叫合約",
+        "        row.markSubmitted(receipt.txHash());",
+        "        if (receipt.confirmed()) confirmAndLedger(row);   // ⑥ 確認後才寫雙式帳本＋Hash Chain",
+        "    } catch (RuntimeException ex) {",
+        "        row.markFailed(ex.getMessage());",
+        "        auditService.record(request.fromAccountId(), \"CHAIN_TRANSFER_FAILED\", ...);",
+        "        throw ex;   // 重新丟出 → 這個 @Transactional 會整個回滾（見說明）",
+        "    }",
+        "    transferRepository.save(row);",
+        "    auditService.record(request.fromAccountId(), \"CHAIN_TRANSFER\", ...);",
+        "    return TransferResponse.from(row, chainGateway.mode());",
+        "}"
+      ],
+      "notes": [
+        "碰合約之前先做四道檢查：歸屬、不同帳戶、帳戶存在、金額上限；任何一道不過就直接拒絕。",
+        "收到鏈上確認（receipt.confirmed）才寫帳本；沒確認就不記帳。",
+        "mock 的鏈上餘額要先有「鏈上入金」才夠轉：mock 轉帳會檢查付款地址的記憶體餘額，不足會丟 Insufficient balance（409）。",
+        "注意（目前行為）：失敗時雖然把轉帳單標成 FAILED、寫了 CHAIN_TRANSFER_FAILED 稽核，但接著 throw ex。這個方法是 @Transactional，RuntimeException 丟出去會讓整個交易回滾，FAILED 紀錄與稽核也會一起被回滾，資料庫不會留下。若要保留失敗紀錄，需要改成獨立交易（例如 REQUIRES_NEW）或設定 noRollbackFor。"
+      ]
+    },
+    "chain.DemoAddressBook": {
+      "title": "帳戶 ID → 鏈上地址：由伺服器對照，不由客戶端指定",
+      "code": [
+        "public final class DemoAddressBook {",
+        "    public static String addressOf(long accountId) {",
+        "        if (accountId <= 0) throw new IllegalArgumentException(\"accountId required\");",
+        "        return String.format(\"0x%040x\", accountId);   // 帳戶 1 → 0x000…0001（0x + 40 位 16 進位）",
+        "    }",
+        "}"
+      ],
+      "notes": [
+        "付款地址由 fromAccountId 對照產生，客戶端沒有地方可以填，所以無法偽造付款方。",
+        "這是教學用的簡化對照；正式系統應在開戶時綁定經過簽章驗證的地址。",
+        "格式是 0x + 40 位 16 進位，和以太坊地址長度一致。"
+      ]
+    },
+    "chain.MockChainGateway#transfer": {
+      "title": "Mock 轉帳：餘額不足就失敗",
+      "code": [
+        "@Override",
+        "public ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {",
+        "    requireAddress(fromAddress);",
+        "    requireAddress(toAddress);",
+        "    requirePositive(amount);",
+        "    String from = normalize(fromAddress);",
+        "    String to   = normalize(toAddress);",
+        "    BigDecimal bal = balances.getOrDefault(from, BigDecimal.ZERO);",
+        "    if (bal.compareTo(amount) < 0) {",
+        "        throw new IllegalStateException(\"Insufficient balance\");   // 餘額不足 → 失敗",
+        "    }",
+        "    balances.put(from, bal.subtract(amount));                       // 付款方 −",
+        "    balances.merge(to, amount, BigDecimal::add);                    // 收款方 +",
+        "    return new ChainTransferReceipt(nextHash(), true, mode());      // 假 txHash、已確認",
+        "}"
+      ],
+      "notes": [
+        "餘額不足丟 IllegalStateException（對應 HTTP 409），規則模仿 Solidity 合約裡的 require。",
+        "Alice 要先「鏈上入金」，她的地址才有餘額可以轉給 Bob；沒入金直接轉會得到 Insufficient balance。",
+        "mock 一律回「已確認」；真鏈上則可能先送出、之後才確認，所以 Service 才分成 markSubmitted 與 markConfirmed 兩個狀態。"
+      ]
+    },
+    "doc:s7-1": {
+      "label": "index.html + app.js",
+      "title": "前台怎麼把按鈕接到 API（原生 JS，不用框架）",
+      "code": [
+        "async function api(method, path, body, withAuth, idemKey) {",
+        "    const headers = { 'Content-Type': 'application/json' };",
+        "    if (withAuth) headers.Authorization = authHeader();   // HTTP Basic：帳密取自畫面上的欄位",
+        "    if (idemKey) headers['Idempotency-Key'] = idemKey;    // 冪等鍵",
+        "    const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });",
+        "    // …解析 JSON…",
+        "    if (!res.ok) throw Object.assign(new Error(res.statusText), { status: res.status, body: json });   // 非 2xx 一律丟出",
+        "    return json;",
+        "}",
+        "",
+        "$('btn-deposit').onclick = async () => {",
+        "    try {",
+        "        const data = await api('POST', '/api/wallets/deposit', {",
+        "            accountId: Number($('accountId').value), asset: $('asset').value, amount: Number($('amount').value)",
+        "        }, true, 'ui-dep-' + Date.now());   // 每次點擊產生新的冪等鍵",
+        "        out('wallet-out', data);             // 回應顯示在畫面上",
+        "    } catch (e) { out('wallet-out', e.body || e.message); }",
+        "};"
+      ],
+      "notes": [
+        "每個按鈕對應一個 API：建立帳戶、入金、下單、取消、查訂單簿、成交、帳本、驗證區塊鏈、鏈上入金、鏈上轉帳。",
+        "寫入類 API 帶 HTTP Basic（withAuth = true），帳密就是畫面上開戶用的那一組。",
+        "入金與下單每次點擊都產生新的 Idempotency-Key（加時間戳），所以連點兩次是兩筆；要驗證重送回放，必須用 API 工具固定同一個 key。",
+        "回應或錯誤 JSON 直接顯示在按鈕下方的輸出框，方便對照「操作 → 結果」。"
+      ]
+    },
+    "doc:s7-2": {
+      "label": "docs/manual/flows.mjs",
+      "title": "操作手冊劇本：一個步驟 = 操作 ＋ 紅框標註 ＋ 預期結果",
+      "code": [
+        "export const steps = [",
+        "  {",
+        "    id: 'create',",
+        "    chapter: 'trade',",
+        "    title: '建立帳戶',",
+        "    shot: 'full',                                  // 整頁截圖",
+        "    async run({ ui, state }) {",
+        "      state.account = await ui.createAccount();    // 真的操作瀏覽器：填欄位、按「建立帳戶」",
+        "    },",
+        "    callouts: [                                    // 在截圖上畫編號紅框",
+        "      { sel: '[data-testid=\"btn-create\"]', text: '建立帳戶 → POST /api/accounts' },",
+        "      { sel: '#account-out', text: '回應含 accountId／username' }",
+        "    ],",
+        "    purpose: '註冊使用者並開交易帳戶，初始化 USDT／BTC 錢包。',",
+        "    expect: (s) => `accountId=${s.account?.accountId ?? '?'}`,   // 預期結果（可用執行時的值組字串）",
+        "    cases: ['ACCOUNT-001'],                        // 對應的測試 Case",
+        "    api: 'POST /api/accounts → 201',",
+        "    traceKey: 'action:createAccount'               // 對應 hover 呼叫鏈",
+        "  },",
+        "  // …其餘步驟…",
+        "];"
+      ],
+      "notes": [
+        "手冊的截圖不是手工做的：劇本描述每一步要做什麼，執行器真的開瀏覽器操作、截圖並畫上紅框，輸出成操作手冊 HTML。",
+        "需要服務已啟動：先 bootRun，再執行 .\\docs\\run-manual.ps1（會先檢查 /actuator/health）。",
+        "手冊不進 check，因為它需要真的開埠。",
+        "改了前台畫面（按鈕或欄位的選擇器）之後，建議重跑一次，避免截圖與畫面不一致。"
+      ]
+    },
+    "doc:s7-3": {
+      "label": "scripts/check.ps1",
+      "title": "日常驗證入口：check ＋ 同步展示頁",
+      "code": [
+        ". \"$PSScriptRoot\\env.ps1\"                          # 載入 JDK 21 等環境",
+        "Set-Location (Split-Path $PSScriptRoot -Parent)",
+        "# …取得 gradlew…",
+        "& $gradlew check                                     # 單元測試 ＋ 整合測試",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }      # 任一失敗就停下，回傳失敗碼",
+        "",
+        "if ($demoPresentationOn) {                           # 展示層開啟時才做",
+        "    & $gradlew aggregateJavadoc syncDemoStaticToClasspath --no-daemon   # 產生 Javadoc、把靜態頁同步進 classpath",
+        "}",
+        "Write-Host 'TradingBlockChain check OK' -ForegroundColor Green"
+      ],
+      "notes": [
+        "check = 單元測試 + 整合測試；看到最後一行 TradingBlockChain check OK 才算通過。",
+        "不需要先啟動服務：整合測試自己起一個 Spring 環境，和「真開埠」的煙測不同。",
+        "展示層開啟時，順便產生 Javadoc 並同步靜態頁；所以改了前台後跑一次 check，連結與頁面才會是最新。",
+        "改了 static 之後，請停掉 bootRun 再重新啟動，正在跑的服務才會看到新檔案。"
+      ]
+    },
+    "doc:s7-4": {
+      "label": "docs/run-release-gate.ps1",
+      "title": "發布閘門：check ＋ 真開埠煙測（L1）",
+      "code": [
+        "if (-not $SkipCheck) {",
+        "    & (Join-Path $projectRoot 'scripts\\check.ps1')   # [1/2] 先跑完整 check（不開埠）",
+        "    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "}",
+        "# [2/2] 真的開埠：服務必須已經在跑",
+        "$h = Invoke-RestMethod -Uri \"$BaseUrl/actuator/health\" -TimeoutSec 5",
+        "if ($h.status -ne 'UP') { throw \"health=$($h.status)\" }   # 沒起來就中止，提示先 bootRun",
+        "",
+        "& (Join-Path $here 'run-smoke-l1.ps1')               # L1：對真的服務打 API、跑 UI 自動化",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "Write-Host 'ALL_RELEASE_GATE_OK' -ForegroundColor Green   # 通過訊號"
+      ],
+      "notes": [
+        "兩段：[1/2] check（不開埠）、[2/2] L1 煙測（對 http://localhost:8099 真的打 API、跑 UI）。",
+        "通過訊號是 ALL_RELEASE_GATE_OK。check 綠不代表開埠正常，所以才需要這一關。",
+        "-SkipCheck 可略過 check（已經跑過時）；-SkipSmoke 只跑 check，新專案交付時不可用。",
+        "以上是簡化後的示意，完整版還有參數與錯誤處理。"
+      ]
+    },
+    "doc:s9-1": {
+      "label": "static/code-trace.json",
+      "title": "對照表資料：一個動作 → 一條呼叫鏈",
+      "code": [
+        "\"traces\": {",
+        "  \"action:createAccount\": {                                  # 對應畫面上按鈕的 data-trace",
+        "    \"entry\": { \"kind\": \"HTTP\", \"method\": \"POST\", \"path\": \"/api/accounts\" },   # 入口：哪個 HTTP 路徑",
+        "    \"zh\": \"開戶並初始化 USDT／BTC 錢包\",                      # 這條鏈一句話在做什麼",
+        "    \"chain\": [                                               # 依序經過哪些 類別#方法",
+        "      \"com.trading.blockchain.controller.AccountController#create\",",
+        "      \"com.trading.blockchain.service.AccountService#create\"",
+        "    ]",
+        "  }",
+        "},",
+        "\"methods\": {                                                # 每一格的中文說明",
+        "  \"com.trading.blockchain.service.AccountService#create\": \"…中文說明…\"",
+        "}"
+      ],
+      "notes": [
+        "三塊資料：traces（動作 → 入口 ＋ 呼叫鏈）、entries（入口的中文說明）、methods（每個方法的中文說明）。",
+        "按鈕上的 data-trace=\"action:createAccount\" 就是 traces 的 key；滑鼠移過去顯示的就是這一條鏈。",
+        "chain 裡的 類別#方法 必須是真的存在的方法，CodeTraceMapTest 會檢查。",
+        "（這裡用 # 當註解只是為了顯示；實際的 JSON 檔不能有註解。）"
+      ]
+    },
+    "doc:s9-2": {
+      "label": "static/chain-trace.js",
+      "title": "hover 提示怎麼運作：事件委派 ＋ 讀 code-trace.json",
+      "code": [
+        "fetch('/code-trace.json', { cache: 'no-store' }).then((r) => r.json()).then((data) => {",
+        "  traces = data.traces || {};   // 載入對照表",
+        "  glossary = { entries: data.entries || {}, methods: data.methods || {} };",
+        "});",
+        "",
+        "document.addEventListener('mouseover', (ev) => {   // 事件委派：整頁只掛一個監聽器",
+        "  const el = ev.target.closest?.('[data-trace]');  // 找最近的、有 data-trace 的元素",
+        "  if (!el) return;",
+        "  if (el !== currentEl) showTipFor(el);            // 換了按鈕 → 重新顯示提示",
+        "  else cancelHide();",
+        "});",
+        "",
+        "function showTipFor(el) {",
+        "  const model = buildTrace(traces, el.getAttribute('data-trace'), glossary);   // key → 入口 ＋ 每格方法 ＋ 中文",
+        "  tip.innerHTML = renderTipHtml(model);            // 組成提示 HTML（字串先經 esc 轉義）",
+        "  // …定位：優先顯示在按鈕下方，放不下就顯示在上方…",
+        "}"
+      ],
+      "notes": [
+        "事件委派：整頁只有一組 mouseover／mouseout 監聽器；新增按鈕只要加上 data-trace，不必再寫 JS。",
+        "提示內容來自 code-trace.json，由 buildTrace 組出：入口，以及每一層（Controller／Service／Chain…）的 類別.方法 與中文。",
+        "輸出 HTML 前先用 esc() 轉義特殊字元，資料即使含有 < 或引號，也不會變成標籤。",
+        "以上是簡化後的示意，完整版還有延遲關閉、定位與無障礙處理。"
+      ]
+    },
+    "doc:s9-3": {
+      "label": "CodeTraceMapTest.java",
+      "title": "防過期：對照表和程式不一致，測試就失敗",
+      "code": [
+        "for (JsonNode ref : t.withArray(\"chain\")) {",
+        "    String r = ref.asText();",
+        "    usedMethods.add(r);",
+        "    assertThat(methods.has(r)).as(\"missing method zh for %s\", r).isTrue();   // 每一格都要有中文說明",
+        "    assertMethodExists(r);                                                    // 而且程式裡真的有這個方法",
+        "}",
+        "// 反過來也檢查：說明裡不能有沒被用到的「孤兒」",
+        "methods.fieldNames().forEachRemaining(m ->",
+        "        assertThat(usedMethods).as(\"orphan method zh %s\", m).contains(m));",
+        "",
+        "private static void assertMethodExists(String ref) throws Exception {",
+        "    Class<?> cls = Class.forName(ref.substring(0, ref.indexOf('#')));   // 用反射找類別",
+        "    String name = ref.substring(ref.indexOf('#') + 1);",
+        "    boolean found = false;",
+        "    for (Method m : cls.getDeclaredMethods()) { if (m.getName().equals(name)) { found = true; break; } }",
+        "    assertThat(found).as(\"missing method %s\", ref).isTrue();           // 找不到方法 → 測試失敗",
+        "}"
+      ],
+      "notes": [
+        "雙向檢查：對照表指到的方法必須真的存在；對照表裡的中文說明也不能多出沒被使用的孤兒。",
+        "有人把方法改名、卻沒更新 code-trace.json，check 就會失敗，所以「操作 ⇄ 程式」對照不會悄悄過期。",
+        "這次的「重點程式」也用同樣做法：StoryCodeMapTest 對 story-code.json 做相同檢查。",
+        "以上是簡化後的示意。"
       ]
     }
   }

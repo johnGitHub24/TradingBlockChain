@@ -19,7 +19,7 @@
 | RISK-001 | `RiskServiceTest` | ORDER-001 餘額不足路徑可擴 | 名目／餘額 |
 | CHAIN-001 | `BlockHashCalculatorTest` | ORDER-001 verify | Hash／竄改可偵 |
 | TRACE-001 | `CodeTraceMapTest` | — | code-trace 對齊 |
-| STORY-001 | `StoryCodeMapTest` | — | story-code.json（首頁「▼ 重點程式」展開）對齊 data-ref 與實際方法 |
+| STORY-001 | `StoryCodeMapTest` | — | story-code.json（首頁「▼ 重點程式」展開，9 組全涵蓋）雙向對齊：頁面每個 data-ref／data-peek 都有說明；每筆說明都對得到頁面，且指向真實存在的類別／方法 |
 | AUTH-001 | — | `AuthBolaIntegrationTest#loginJwt` | JWT 登入 |
 | AUTH-002 | — | `AuthBolaIntegrationTest#bolaRejectsForeignDeposit` | BOLA 403 |
 | OUTBOX-001 | `OutboxRelayTest` | （成交／入金整合路徑寫入 outbox） | Outbox Relay |

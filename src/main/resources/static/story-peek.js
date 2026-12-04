@@ -1,7 +1,7 @@
 /**
  * 【職責】在「範例 ⇄ 程式 對照」每一列的右欄加上「▼ 重點程式」鈕，點擊後在該列下方展開
  *         程式片段（含中文註解）與做法說明，讓讀者不必翻完整專案原始碼就能看懂這一步。
- * 【技巧】說明資料只放在 /story-code.json（key = 該列 code[data-ref] 的值）；本檔不寫死任何內容，
+ * 【技巧】說明資料只放在 /story-code.json（key = 該列 code[data-ref] 的值；非 Java 的列用 tr[data-peek="doc:xxx"]）；本檔不寫死任何內容，
  *         新增說明只要加 JSON，不必改 HTML。展開列在第一次點擊才建立；所有文字一律用 textContent
  *         （不用 innerHTML），JSON 內容即使含 &lt; 或引號也不會變成標籤。
  * 【概念】story-ref.js 負責把類別名轉成 Javadoc 連結；本檔只負責「展開說明」，兩者都只讀 data-ref。
@@ -24,12 +24,13 @@
   function renderLine(line) {
     var row = el('span', 'ln');
     var trimmed = line.trim();
-    if (trimmed.indexOf('//') === 0 || trimmed.indexOf('/*') === 0 || trimmed.indexOf('*') === 0) {
+    if (trimmed.indexOf('//') === 0 || trimmed.indexOf('/*') === 0 || trimmed.indexOf('*') === 0 || trimmed.indexOf('#') === 0) {
       row.className = 'ln cm';
       row.textContent = line;
       return row;
     }
     var k = line.indexOf(' // ');
+    if (k < 0) { k = line.indexOf(' # '); }   // PowerShell／示意用的行內註解
     if (k >= 0) {
       row.appendChild(document.createTextNode(line.slice(0, k + 1)));
       row.appendChild(el('span', 'cm', line.slice(k + 1)));
@@ -54,7 +55,8 @@
   function renderItem(ref, item) {
     var box = el('section', 'peek-item');
     var h = el('h4', 'peek-title');
-    h.appendChild(el('code', null, ref.slice(ref.lastIndexOf('.') + 1)));
+    // 非 Java 的列（doc:xxx）用 JSON 的 label 當標題前綴；Java 用「類別#方法」或只有類別名
+    h.appendChild(el('code', null, item.label || ref.slice(ref.lastIndexOf('.') + 1)));
     h.appendChild(document.createTextNode(' ' + item.title));
     box.appendChild(h);
     box.appendChild(renderCode(item.code));
@@ -87,6 +89,10 @@
         var last = tr.cells[tr.cells.length - 1];
         if (!last || tr.cells.length < 2) { return; }
         var refs = [];
+        // 先看整列的 data-peek（非 Java 檔：前台 JS、腳本、JSON…，可用空白分隔多個 key），再看右欄 code[data-ref]
+        (tr.getAttribute('data-peek') || '').split(/\s+/).forEach(function (key) {
+          if (key && snippets[key] && refs.indexOf(key) < 0) { refs.push(key); }
+        });
         last.querySelectorAll('code[data-ref]').forEach(function (c) {
           var ref = c.getAttribute('data-ref');
           if (snippets[ref] && refs.indexOf(ref) < 0) { refs.push(ref); }

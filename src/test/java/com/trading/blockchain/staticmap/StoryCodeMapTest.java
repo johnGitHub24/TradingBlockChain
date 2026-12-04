@@ -8,32 +8,42 @@ import org.springframework.core.io.ClassPathResource;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Case STORY-001：story-code.json（「重點程式」展開內容）與頁面、程式對齊。
+ * Case STORY-001：story-code.json（首頁「▼ 重點程式」展開內容）與頁面、程式對齊。
  *
- * <p>【職責】防止教學說明漂移：方法改名或被刪，說明還留著卻指向不存在的程式。
- * <p>【技巧】三個方向都檢查：JSON 的 key 必須在 index.html 有 data-ref（不留孤兒）；
- * key 指向的類別方法必須真的存在（反射）；每筆必須有標題、程式片段與做法說明。
+ * <p>【職責】防止教學說明漂移：方法改名或被刪，說明還留著卻指向不存在的程式；
+ * 或頁面新增了一列對照，卻忘了補說明。
+ * <p>【技巧】雙向檢查。<br>
+ * ① JSON → 頁面／程式：每個 key 必須在 index.html 有對應（Java 用 {@code data-ref}，非 Java 用
+ * {@code tr[data-peek="doc:…"]}）；Java key 必須指向真實存在的類別或方法（反射）；
+ * 每筆必須有標題、程式片段與做法說明；{@code doc:} 還必須有 {@code label}。<br>
+ * ② 頁面 → JSON：index.html 裡每一個 {@code data-ref}、每一個 {@code data-peek} 都必須有說明
+ * （全部 9 組故事都被涵蓋，不再只檢查第 1 組）。
  * <p>【概念】純靜態檔＋反射，不啟動 Spring，屬單元層；對照 {@link CodeTraceMapTest}。
+ * key 格式：{@code pkg.Class#method}（方法）、{@code pkg.Class}（只講整個類別，例如介面或 Filter）、
+ * {@code doc:xxx}（非 Java 檔案：前台 JS、腳本、JSON）。
  */
 class StoryCodeMapTest {
 
     private static final String PKG = "com.trading.blockchain.";
+    private static final String DOC_PREFIX = "doc:";
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    @DisplayName("STORY-001 every snippet maps to a data-ref and an existing method, with full content")
+    @DisplayName("STORY-001 every snippet maps to a page row and an existing class/method, with full content")
     void snippetsConsistent() throws Exception {
-        JsonNode snippets = mapper.readTree(new ClassPathResource("static/story-code.json").getInputStream())
-                .get("snippets");
-        String html = new String(new ClassPathResource("static/index.html").getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8);
+        JsonNode snippets = loadSnippets();
+        String html = loadIndexHtml();
+        Set<String> peekKeys = pageKeys(html, "data-peek=\"([^\"]+)\"", true);
 
         assertThat(snippets).as("snippets object").isNotNull();
         assertThat(snippets.size()).as("at least one snippet").isGreaterThan(0);
@@ -43,9 +53,14 @@ class StoryCodeMapTest {
             String ref = keys.next();
             JsonNode s = snippets.get(ref);
 
-            assertThat(html).as("index.html has no data-ref for %s (orphan snippet)", ref)
-                    .contains("data-ref=\"" + ref + "\"");
-            assertMethodExists(ref);
+            if (ref.startsWith(DOC_PREFIX)) {
+                assertThat(peekKeys).as("index.html has no data-peek for %s (orphan snippet)", ref).contains(ref);
+                assertThat(s.path("label").asText()).as("label of %s", ref).isNotBlank();
+            } else {
+                assertThat(html).as("index.html has no data-ref for %s (orphan snippet)", ref)
+                        .contains("data-ref=\"" + ref + "\"");
+                assertClassOrMethodExists(ref);
+            }
 
             assertThat(s.path("title").asText()).as("title of %s", ref).isNotBlank();
             assertThat(s.path("code").isArray() && s.path("code").size() > 0)
@@ -59,30 +74,55 @@ class StoryCodeMapTest {
     }
 
     @Test
-    @DisplayName("STORY-001 every data-ref used by story 1 (account/deposit/freeze) has a snippet")
-    void firstStoryFullyCovered() throws Exception {
-        JsonNode snippets = mapper.readTree(new ClassPathResource("static/story-code.json").getInputStream())
-                .get("snippets");
-        String html = new String(new ClassPathResource("static/index.html").getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8);
-        int start = html.indexOf("id=\"s1\"");
-        int end = html.indexOf("id=\"s2\"");
-        assertThat(start).as("story s1 exists").isGreaterThan(0);
-        assertThat(end).as("story s2 exists").isGreaterThan(start);
+    @DisplayName("STORY-001 every data-ref / data-peek on the page (all stories) has a snippet")
+    void everyPageRowHasSnippet() throws Exception {
+        JsonNode snippets = loadSnippets();
+        String html = loadIndexHtml();
 
-        Matcher m = Pattern.compile("data-ref=\"([^\"]+)\"").matcher(html.substring(start, end));
-        int found = 0;
-        while (m.find()) {
-            found++;
-            assertThat(snippets.has(m.group(1))).as("story s1 data-ref %s has no snippet", m.group(1)).isTrue();
+        Set<String> refs = pageKeys(html, "data-ref=\"([^\"]+)\"", false);
+        Set<String> peeks = pageKeys(html, "data-peek=\"([^\"]+)\"", true);
+
+        assertThat(refs).as("data-ref count on page").isNotEmpty();
+        assertThat(peeks).as("data-peek count on page (non-Java rows)").isNotEmpty();
+        for (String ref : refs) {
+            assertThat(snippets.has(ref)).as("data-ref %s has no snippet in story-code.json", ref).isTrue();
         }
-        assertThat(found).as("s1 data-ref count").isGreaterThan(0);
+        for (String key : peeks) {
+            assertThat(snippets.has(key)).as("data-peek %s has no snippet in story-code.json", key).isTrue();
+        }
     }
 
-    private static void assertMethodExists(String ref) throws Exception {
+    private JsonNode loadSnippets() throws Exception {
+        return mapper.readTree(new ClassPathResource("static/story-code.json").getInputStream()).get("snippets");
+    }
+
+    private static String loadIndexHtml() throws Exception {
+        return new String(new ClassPathResource("static/index.html").getInputStream().readAllBytes(),
+                StandardCharsets.UTF_8);
+    }
+
+    /** 從頁面抽出屬性值；data-peek 可用空白分隔多個 key，所以要拆開。 */
+    private static Set<String> pageKeys(String html, String regex, boolean splitBySpace) {
+        Set<String> out = new HashSet<>();
+        Matcher m = Pattern.compile(regex).matcher(html);
+        while (m.find()) {
+            if (splitBySpace) {
+                Arrays.stream(m.group(1).trim().split("\\s+")).filter(k -> !k.isEmpty()).forEach(out::add);
+            } else {
+                out.add(m.group(1));
+            }
+        }
+        return out;
+    }
+
+    /** ref 為 {@code Class#method}（方法必須存在）或只有 {@code Class}（類別必須存在）。 */
+    private static void assertClassOrMethodExists(String ref) throws Exception {
         int hash = ref.indexOf('#');
-        assertThat(hash).as("ref must be pkg.Class#method: %s", ref).isGreaterThan(0);
-        Class<?> cls = Class.forName(PKG + ref.substring(0, hash));
+        String className = hash < 0 ? ref : ref.substring(0, hash);
+        Class<?> cls = Class.forName(PKG + className);
+        if (hash < 0) {
+            return;
+        }
         String name = ref.substring(hash + 1);
         boolean found = false;
         for (Method m : cls.getDeclaredMethods()) {
