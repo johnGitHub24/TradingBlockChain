@@ -57,6 +57,11 @@
           "probe": true
         },
         {
+          "label": "ER Model 教學",
+          "url": "http://localhost:8099/docs/erModel.html",
+          "probe": true
+        },
+        {
           "label": "Javadoc",
           "url": "http://localhost:8099/docs/javadoc/index.html",
           "probe": true

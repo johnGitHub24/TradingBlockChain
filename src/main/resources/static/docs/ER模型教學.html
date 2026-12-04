@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TradingBlockChain ER Model 教學（Mermaid）</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg:#0f1419; --surface:#1a2332; --surface2:#243044; --border:#2d3a4f;
+      --text:#e6edf3; --muted:#8b9cb3; --accent:#3b82f6; --accent2:#10b981; --warn:#f59e0b;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; font-family:"Segoe UI","Microsoft JhengHei",sans-serif;
+      background:var(--bg); color:var(--text); line-height:1.65;
+    }
+    .bar {
+      position:sticky; top:0; z-index:10;
+      display:flex; flex-wrap:wrap; align-items:center; gap:0.75rem;
+      padding:0.75rem 1.25rem; background:var(--surface);
+      border-bottom:1px solid var(--border);
+    }
+    .bar a { color:var(--accent); text-decoration:none; }
+    .bar .src { color:var(--muted); font-size:0.85rem; }
+    .bar .badge {
+      font-size:0.75rem; color:var(--warn); border:1px solid var(--warn);
+      border-radius:4px; padding:0.1rem 0.45rem;
+    }
+    main { max-width:880px; margin:0 auto; padding:1.5rem 1.25rem 3rem; }
+    h1,h2,h3,h4 { line-height:1.3; }
+    h1 { font-size:1.7rem; border-bottom:2px solid var(--accent); padding-bottom:0.4rem; }
+    h2 { font-size:1.3rem; margin-top:1.75rem; border-bottom:1px solid var(--border); padding-bottom:0.3rem; }
+    h3 { font-size:1.1rem; margin-top:1.25rem; color:var(--accent2); }
+    a { color:var(--accent); }
+    code, pre { font-family:Consolas,"Courier New",monospace; }
+    code { background:var(--surface2); padding:0.1rem 0.35rem; border-radius:4px; font-size:0.9em; }
+    pre { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:1rem; overflow-x:auto; }
+    pre code { background:transparent; padding:0; }
+    table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:0.92rem; }
+    th, td { border:1px solid var(--border); padding:0.45rem 0.65rem; text-align:left; }
+    th { background:var(--surface2); }
+    blockquote {
+      margin:1rem 0; padding:0.5rem 0.9rem; border-left:3px solid var(--warn);
+      background:var(--surface2); color:var(--muted);
+    }
+    .mermaid { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:1rem; overflow-x:auto; }
+    hr { border:none; border-top:1px solid var(--border); margin:1.5rem 0; }
+    footer { max-width:880px; margin:0 auto; padding:0 1.25rem 2rem; color:var(--muted); font-size:0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <a href="codeGraphic.html">← CodeGraphic</a>
+    <span class="badge">companion HTML</span>
+    <span class="src">來源（權威）：ER模型教學.md</span>
+  </div>
+  <main>
+<h1>TradingBlockChain ER Model 教學（Mermaid）</h1>
+<blockquote>
+<p><strong>一句話：</strong> 用 Mermaid <code>erDiagram</code> 把本倉 11 張表畫成一張圖，並教你怎麼讀、怎麼改、怎麼驗證圖沒有過期。<br />
+<strong>權威：</strong> <a href="%E8%B3%87%E6%96%99%E5%BA%AB%E8%A8%AD%E8%A8%88.html">資料庫設計.md</a>＋ <code>com.trading.blockchain.domain</code> Entity；本檔與 <a href="erModel.html">erModel.html</a> 為 <strong>VIEW（非權威）</strong>，不一致時以權威為準。<br />
+<strong>互動版：</strong> 啟動後 http://localhost:8099/docs/erModel.html（4 個 Tab：總圖／怎麼讀／API 寫哪些表／鍵與約束）</p>
+</blockquote>
+<hr />
+<h2>1. 為什麼要畫 ER 圖</h2>
+<table>
+<thead>
+<tr>
+  <th>問題</th>
+  <th>ER 圖回答</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>一次下單會動到哪些表？</td>
+  <td>看線與 §4「API 寫哪些表」</td>
+</tr>
+<tr>
+  <td>為什麼 <code>wallets</code> 要有 <code>version</code>？</td>
+  <td>§5 樂觀鎖：併發掛單時避免超賣</td>
+</tr>
+<tr>
+  <td>為什麼改歷史 ledger 不行？</td>
+  <td><code>ledger_entries</code>／<code>blocks</code> 只新增；改了 Hash Chain 驗證會失敗</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>2. 本倉 ER 總圖</h2>
+<div class="mermaid">erDiagram
+  users ||--o| accounts : &quot;開戶 1:1&quot;
+  accounts ||--o{ wallets : &quot;每種資產一個錢包&quot;
+  accounts ||--o{ orders : &quot;下單&quot;
+  orders ||--o{ trades : &quot;buy_order_id&quot;
+  orders ||--o{ trades : &quot;sell_order_id&quot;
+  accounts ||--o{ ledger_entries : &quot;資金異動&quot;
+  accounts ||--o{ on_chain_transfers : &quot;鏈上轉出／轉入&quot;
+  accounts ||--o{ audit_logs : &quot;actor_id&quot;
+  blocks ||--o| blocks : &quot;previous_hash 串鏈&quot;
+</div>
+<p>欄位級完整圖在 <a href="erModel.html">erModel.html</a>（含 PK／FK／UK 與註解）。</p>
+<p><strong>注意：</strong> Entity 以 <code>Long</code> 欄位表達關聯，<strong>沒有</strong> JPA <code>@ManyToOne</code>；圖中連線是<strong>邏輯關聯</strong>，資料一致性由 Service（<code>@Transactional</code>）保證，不是資料庫外鍵。</p>
+<hr />
+<h2>3. 怎麼讀 Mermaid erDiagram</h2>
+<p>語法：<code>實體A &lt;左基數&gt;--&lt;右基數&gt; 實體B : &quot;標籤&quot;</code></p>
+<table>
+<thead>
+<tr>
+  <th>符號</th>
+  <th>意思</th>
+  <th>本倉例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>\|\|</code></td>
+  <td>恰好一個</td>
+  <td>每個 wallet 一定屬於一個帳戶</td>
+</tr>
+<tr>
+  <td><code>\|o</code> ／ <code>o\|</code></td>
+  <td>零或一個</td>
+  <td><code>users \|\|--o\| accounts</code>：使用者可能尚未開戶</td>
+</tr>
+<tr>
+  <td><code>o{</code> ／ <code>}o</code></td>
+  <td>零或多個</td>
+  <td>新帳戶可能還沒有錢包／訂單</td>
+</tr>
+<tr>
+  <td><code>\|{</code> ／ <code>}\|</code></td>
+  <td>一或多個</td>
+  <td>本倉未使用</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>--</code> 實線＝識別關聯；<code>..</code> 虛線＝非識別關聯</li>
+<li>欄位：<code>型別 名稱 PK|FK|UK &quot;註解&quot;</code>，多鍵用逗號 <code>PK, FK</code></li>
+<li>口訣：先看<strong>靠近實體那一端</strong>的符號，<code>||--o{</code> 讀作「左 1 對 右 0..N」</li>
+</ul>
+<hr />
+<h2>4. API 寫哪些表</h2>
+<table>
+<thead>
+<tr>
+  <th>API</th>
+  <th>寫入的表</th>
+  <th>說明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>POST /api/accounts</code></td>
+  <td>users、accounts、blocks、audit_logs</td>
+  <td>開戶＋<code>OPEN_ACCOUNT</code> 區塊</td>
+</tr>
+<tr>
+  <td><code>POST /api/wallets/deposit</code></td>
+  <td>wallets、ledger_entries、blocks、audit_logs、outbox_events</td>
+  <td>金庫（account_id=0）對該帳戶雙式記帳</td>
+</tr>
+<tr>
+  <td><code>POST /api/orders</code></td>
+  <td>wallets（凍結）、orders、blocks、audit_logs；成交再寫 trades、ledger_entries、outbox_events</td>
+  <td>風控→凍結→撮合</td>
+</tr>
+<tr>
+  <td><code>GET /api/blockchain/verify</code></td>
+  <td>（只讀）blocks</td>
+  <td>重算整條 Hash Chain</td>
+</tr>
+<tr>
+  <td>帶 <code>Idempotency-Key</code> 的寫入</td>
+  <td>idempotency_keys</td>
+  <td>重送回放同一回應</td>
+</tr>
+</tbody>
+</table>
+<div class="mermaid">flowchart LR
+  A[&quot;POST /api/accounts&quot;] --&gt; T1[(&quot;users · accounts&quot;)]
+  D[&quot;POST /api/wallets/deposit&quot;] --&gt; TW[(&quot;wallets&quot;)]
+  D --&gt; TL[(&quot;ledger_entries&quot;)]
+  O[&quot;POST /api/orders&quot;] --&gt; TW
+  O --&gt; TOR[(&quot;orders&quot;)]
+  O -- 成交 --&gt; TT[(&quot;trades&quot;)]
+  A &amp; D &amp; O --&gt; TB[(&quot;blocks&quot;)]
+</div>
+<hr />
+<h2>5. 鍵與約束</h2>
+<table>
+<thead>
+<tr>
+  <th>約束</th>
+  <th>表</th>
+  <th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>UK <code>username</code></td>
+  <td>users</td>
+  <td>帳號不重複</td>
+</tr>
+<tr>
+  <td>UK <code>user_id</code></td>
+  <td>accounts</td>
+  <td>1 使用者 1 交易帳戶</td>
+</tr>
+<tr>
+  <td>UK <code>(account_id, asset)</code></td>
+  <td>wallets</td>
+  <td>同帳戶同資產一個錢包</td>
+</tr>
+<tr>
+  <td>UK <code>block_index</code></td>
+  <td>blocks</td>
+  <td>鏈不分岔</td>
+</tr>
+<tr>
+  <td>UK <code>request_key</code></td>
+  <td>idempotency_keys</td>
+  <td>冪等</td>
+</tr>
+<tr>
+  <td><code>@Version</code></td>
+  <td>accounts／wallets／orders／on_chain_transfers</td>
+  <td>樂觀鎖，併發衝突後者失敗</td>
+</tr>
+<tr>
+  <td><code>decimal(24,8)</code></td>
+  <td>金額欄位</td>
+  <td>不用 double</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>6. 維護 SOP（防漂移）</h2>
+<ol>
+<li>改 Entity／schema → <strong>同步改</strong> <code>資料庫設計.md</code> → 再改 <code>erModel.html</code> 與本檔 §2。</li>
+<li>新增表：總圖加實體＋連線；§4 補「哪支 API 會寫它」。</li>
+<li>靜態頁同步：<code>docs/erModel.html</code> → <code>src/main/resources/static/docs/erModel.html</code>（<code>.\gradlew.bat processResources</code> 後<strong>重啟 bootRun</strong>）。</li>
+<li>驗證：<code>.\scripts\check.ps1</code> 綠 → <code>bootRun</code> → 開 <code>/docs/erModel.html</code> 四個 Tab 皆有圖（無 <code>translate(NaN)</code>、無 Mermaid 語法錯誤）。</li>
+</ol>
+<hr />
+<h2>相關</h2>
+<ul>
+<li><a href="%E8%B3%87%E6%96%99%E5%BA%AB%E8%A8%AD%E8%A8%88.html">資料庫設計.md</a> · <a href="architecture.html">architecture.md</a> · <a href="codeGraphic.html">codeGraphic.html</a> · <a href="%E5%90%8D%E8%A9%9E%E5%B0%8F%E8%BE%AD%E5%85%B8.html">名詞小辭典.md</a></li>
+<li>公版規則：EngineeringOS <code>knowledge/new-project-docs-matrix.md</code> §完整性 <strong>C9（藍圖流程圖）／C10（ER Model 教學）</strong></li>
+</ul>
+
+  </main>
+  <footer>由 eos-minimal/hooks/md-to-companion-html 產生 · 請改 .md 後重跑腳本 · 勿當權威契約</footer>
+  <script>
+    mermaid.initialize({ startOnLoad: true, theme: "dark", securityLevel: "loose" });
+  </script>
+</body>
+</html>

@@ -21,6 +21,8 @@
 | [docs/驗證設計.md](docs/驗證設計.md) | Security／冪等 |
 | [docs/codeGraphic.html](docs/codeGraphic.html) | 架構圖（非權威） |
 | [docs/名詞小辭典.md](docs/名詞小辭典.md) | 專案名詞 |
+| [docs/ER模型教學.md](docs/ER模型教學.md) | ER Model 教學（Mermaid erDiagram；互動版 [erModel.html](docs/erModel.html)） |
+| 系統運作藍圖 `/blueprint/` | 主流程圖＋撮合流程＋Runtime 分層＋ER 簡圖（bootRun 後） |
 
 ## 快速 Demo
 

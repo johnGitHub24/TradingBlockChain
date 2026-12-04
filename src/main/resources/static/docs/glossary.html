@@ -23,7 +23,11 @@
     <tr><td>部分成交</td><td>一筆委託分多次成交</td></tr>
     <tr><td>凍結</td><td>掛單時鎖住資金或幣</td></tr>
     <tr><td>雙式記帳</td><td>借貸成對，合計為零</td></tr>
-    <tr><td>Hash Chain</td><td>區塊雜湊串接；改歷史會驗不過</td></tr>
+    <tr><td>區塊（Block）</td><td>帳本上的一列紀錄，含編號、前一塊雜湊、交易摘要、時間與本塊雜湊</td></tr>
+    <tr><td>追加區塊</td><td>在 blocks 表最後面新增一列；只新增，不修改、不刪除</td></tr>
+    <tr><td>雜湊（指紋）</td><td>用 SHA-256 把內容算成固定長度字串；內容一改，結果就變</td></tr>
+    <tr><td>雜湊指標</td><td>指標存的是前一塊的雜湊而非位址；像 LinkedList，但能偵測前塊被改</td></tr>
+    <tr><td>Hash Chain</td><td>區塊雜湊串接；改一塊會驗不過，整條鏈重算則偵測不到（需 PoW／多節點）</td></tr>
     <tr><td>冪等鍵</td><td>同一 Key 重送只算一次</td></tr>
   </table>
 </body>

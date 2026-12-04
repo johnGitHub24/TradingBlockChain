@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>TradingBlockChain ER Model 教學（Mermaid）</title>
+  <!-- 【職責】Mermaid erDiagram 教學頁：教讀者「怎麼讀 ER 圖」並對照本倉 11 張表。
+       【技巧】startOnLoad:false；只 render 看得見的 Tab（隱藏容器量不到寬度會排出 translate(NaN) 壞圖）。
+       【概念】VIEW（非權威）：權威＝docs/資料庫設計.md 與 Entity；本頁圖與表不一致時以權威為準。 -->
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: false, theme: "dark", er: { useMaxWidth: true } });
+    const done = new WeakSet();
+    async function renderVisible() {
+      const nodes = [...document.querySelectorAll("section.active .mermaid")].filter(n => !done.has(n));
+      nodes.forEach(n => done.add(n));
+      if (nodes.length) { await mermaid.run({ nodes }); }
+    }
+    document.querySelectorAll(".tabs button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("on"));
+        document.querySelectorAll("section").forEach(s => s.classList.remove("active"));
+        btn.classList.add("on");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        renderVisible();
+      });
+    });
+    renderVisible();
+  </script>
+  <style>
+    body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; margin: 1.5rem; background: #0f1419; color: #e7ecf3; line-height: 1.6; }
+    a { color: #3d9cfd; }
+    h1 { font-size: 1.4rem; }
+    code { background: #1a2332; padding: .1rem .35rem; border-radius: 4px; }
+    .tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1rem 0; }
+    .tabs button { padding: .4rem .8rem; cursor: pointer; background: #1a2332; color: #e7ecf3; border: 1px solid #2d3a4f; border-radius: 6px; }
+    .tabs button.on { background: #1e3a5f; border-color: #3d9cfd; }
+    section { display: none; }
+    section.active { display: block; }
+    .blurb { line-height: 1.6; }
+    .note { color: #9aa7b8; font-size: .9rem; border-left: 3px solid #3d9cfd; padding: .4rem .7rem; background: #1a2332; }
+    .mermaid { background: #1a2332; padding: 1rem; border-radius: 8px; overflow-x: auto; margin-bottom: .75rem; }
+    table { border-collapse: collapse; width: 100%; max-width: 980px; margin-bottom: .75rem; }
+    th, td { border: 1px solid #2a3648; padding: .45rem .7rem; text-align: left; vertical-align: top; }
+    th { background: #1a2332; }
+  </style>
+</head>
+<body>
+<p><a href="/">← Demo 首頁</a> · <a href="/blueprint/">系統運作藍圖</a> · <a href="/docs/codeGraphic.html">CodeGraphic</a> · <a href="/docs/glossary.html">名詞小辭典</a> · <a href="/swagger-ui.html">Swagger</a></p>
+<h1>TradingBlockChain — ER Model 教學（Mermaid · 非權威）</h1>
+<p>權威：<a href="資料庫設計.html">docs/資料庫設計.md</a>（companion HTML）· Entity：<code>com.trading.blockchain.domain</code> · 教學稿：<a href="ER模型教學.html">ER模型教學.md</a></p>
+
+<div class="tabs">
+  <button type="button" class="on" data-tab="t1">ER 總圖</button>
+  <button type="button" data-tab="t2">怎麼讀 ER 圖</button>
+  <button type="button" data-tab="t3">API 寫哪些表</button>
+  <button type="button" data-tab="t4">鍵與約束</button>
+</div>
+
+<section id="t1" class="active">
+  <h2>ER 總圖（11 張表）</h2>
+  <ul class="blurb">
+    <li>主線：<code>users → accounts → wallets／orders</code>；訂單成交後產生 <code>trades</code></li>
+    <li>每筆錢異動寫 <code>ledger_entries</code>（雙式記帳）；每個重要事件追加一個 <code>blocks</code>（Hash Chain）</li>
+    <li><code>idempotency_keys</code>／<code>outbox_events</code>／<code>audit_logs</code> 是橫切關注：防重送、可靠通知、稽核</li>
+    <li>本倉 Entity 以 <code>Long</code> 欄位表達關聯、<b>沒有</b> JPA <code>@ManyToOne</code>；圖中的線是「邏輯關聯」</li>
+  </ul>
+  <div class="mermaid">
+erDiagram
+  users ||--o| accounts : "開戶 1:1"
+  accounts ||--o{ wallets : "每種資產一個錢包"
+  accounts ||--o{ orders : "下單"
+  orders ||--o{ trades : "buy_order_id"
+  orders ||--o{ trades : "sell_order_id"
+  accounts ||--o{ ledger_entries : "資金異動"
+  accounts ||--o{ on_chain_transfers : "鏈上轉出／轉入"
+  accounts ||--o{ audit_logs : "actor_id"
+  blocks ||--o| blocks : "previous_hash 串鏈"
+
+  users {
+    bigint id PK
+    string username UK
+    string password_hash
+    timestamp created_at
+  }
+  accounts {
+    bigint id PK
+    bigint user_id UK
+    string status "ACTIVE 等"
+    bigint version "樂觀鎖"
+  }
+  wallets {
+    bigint id PK
+    bigint account_id "UK(account_id,asset)"
+    string asset "BTC／USDT"
+    decimal balance
+    decimal frozen_balance "掛單凍結"
+    bigint version "樂觀鎖"
+  }
+  orders {
+    bigint id PK
+    bigint account_id FK
+    string symbol "BASE-QUOTE"
+    string side "BUY／SELL"
+    decimal price
+    decimal quantity
+    decimal filled_quantity
+    string status
+    bigint version "樂觀鎖"
+  }
+  trades {
+    bigint id PK
+    bigint buy_order_id FK
+    bigint sell_order_id FK
+    bigint buy_account_id
+    bigint sell_account_id
+    decimal price "簿上 resting 價"
+    decimal quantity
+  }
+  ledger_entries {
+    bigint id PK
+    bigint account_id "0＝系統金庫"
+    string asset
+    decimal amount "借負貸正"
+    string reference_id
+    string memo
+  }
+  blocks {
+    bigint id PK
+    long block_index UK
+    string previous_hash
+    string current_hash
+    string transaction_data
+    long timestamp
+  }
+  idempotency_keys {
+    bigint id PK
+    string request_key UK
+    int response_status
+    string response_body
+  }
+  audit_logs {
+    bigint id PK
+    bigint actor_id
+    string action
+    string detail
+  }
+  outbox_events {
+    bigint id PK
+    string topic
+    string aggregate_id
+    string payload
+    boolean published
+  }
+  on_chain_transfers {
+    bigint id PK
+    string transfer_id UK
+    bigint from_account_id
+    bigint to_account_id
+    decimal amount
+    string tx_hash
+    string status
+    bigint version "樂觀鎖"
+  }
+  </div>
+  <p class="note">孤立的 <code>idempotency_keys</code>／<code>outbox_events</code> 沒有連線：它們以字串（request_key／aggregate_id）關聯，不是外鍵。</p>
+</section>
+
+<section id="t2">
+  <h2>怎麼讀 ER 圖（Mermaid 語法）</h2>
+  <ul class="blurb">
+    <li>一條線＝<b>兩個實體</b> + <b>兩端基數</b> + 標籤：<code>A ||--o{ B : "label"</code></li>
+    <li>基數符號：<code>||</code> 恰好一個、<code>|o</code>／<code>o|</code> 零或一、<code>}o</code>／<code>o{</code> 零或多、<code>}|</code>／<code>|{</code> 一或多</li>
+    <li><code>--</code> 實線＝識別關聯（子表離不開父表）；<code>..</code> 虛線＝非識別關聯</li>
+    <li>欄位寫法：<code>型別 名稱 PK|FK|UK "註解"</code>；多個鍵用逗號：<code>PK, FK</code></li>
+  </ul>
+  <div class="mermaid">
+erDiagram
+  users ||--o| accounts : "一個使用者最多一個帳戶"
+  accounts ||--o{ wallets : "一個帳戶有零到多個錢包"
+  accounts ||--o{ orders : "一個帳戶有零到多張訂單"
+  </div>
+  <table>
+    <tr><th>符號</th><th>左端意思</th><th>本倉例子</th></tr>
+    <tr><td><code>||</code></td><td>恰好一個</td><td><code>accounts</code> 端：每個 wallet 一定屬於一個帳戶</td></tr>
+    <tr><td><code>|o</code></td><td>零或一個</td><td><code>users ||--o| accounts</code>：使用者可能還沒開戶</td></tr>
+    <tr><td><code>o{</code></td><td>零或多個</td><td><code>wallets</code> 端：新帳戶可能還沒有任何錢包</td></tr>
+    <tr><td><code>|{</code></td><td>一或多個</td><td>本倉未使用（例：訂單至少一筆明細才會用到）</td></tr>
+  </table>
+  <p class="note">口訣：先看<b>靠近實體那一端</b>的符號；<code>||--o{</code> 讀作「左邊 1 對 右邊 0..N」。</p>
+</section>
+
+<section id="t3">
+  <h2>API 寫哪些表（資料寫入順序）</h2>
+  <ul class="blurb">
+    <li>開戶 <code>POST /api/accounts</code> → users、accounts、blocks、audit_logs</li>
+    <li>入金 <code>POST /api/wallets/deposit</code> → wallets、ledger_entries（金庫 0 對該帳戶）、blocks、audit_logs、outbox_events</li>
+    <li>掛單 <code>POST /api/orders</code> → 凍結 wallets → orders → blocks；撮合成交再寫 trades、ledger_entries、outbox_events</li>
+    <li>驗證鏈 <code>GET /api/blockchain/verify</code> 只讀 blocks，不寫入；帶 <code>Idempotency-Key</code> 的寫入 API 另寫 idempotency_keys</li>
+  </ul>
+  <div class="mermaid">
+flowchart LR
+  A["POST /api/accounts"] --> T1[("users · accounts")]
+  A --> TB[("blocks")]
+  D["POST /api/wallets/deposit"] --> TW[("wallets")]
+  D --> TL[("ledger_entries")]
+  D --> TB
+  D --> TO[("outbox_events")]
+  O["POST /api/orders"] --> TW
+  O --> TOR[("orders")]
+  O --> TB
+  O -- "成交" --> TT[("trades")]
+  O -- "成交" --> TL
+  V["GET /api/blockchain/verify"] -. "只讀" .-> TB
+  A & D & O --> TA[("audit_logs")]
+  </div>
+  <p class="note">對應程式：<code>AccountService</code>／<code>DepositService</code>／<code>OrderService</code>＋<code>MatchingEngine</code>／<code>BlockchainLedgerService</code>；細節見 <a href="/docs/codeGraphic.html">CodeGraphic</a>。</p>
+</section>
+
+<section id="t4">
+  <h2>鍵與約束（為什麼這樣設計）</h2>
+  <ul class="blurb">
+    <li>金額一律 <code>decimal(24,8)</code>，不用 double，避免浮點誤差</li>
+    <li><code>wallets</code>／<code>orders</code>／<code>accounts</code> 用 <code>@Version</code> 樂觀鎖：併入金／掛單衝突時後者失敗重試，不超賣</li>
+    <li><code>ledger_entries</code>／<code>blocks</code> 只新增不更正；錯了就補一筆沖銷，驗證鏈才不會斷</li>
+    <li>金庫對手方以 <code>account_id=0</code> 教學表示，非真實帳戶</li>
+  </ul>
+  <table>
+    <tr><th>約束</th><th>表</th><th>作用</th></tr>
+    <tr><td>UK <code>username</code></td><td>users</td><td>帳號不重複</td></tr>
+    <tr><td>UK <code>user_id</code></td><td>accounts</td><td>一個使用者只能開一個交易帳戶（1:1）</td></tr>
+    <tr><td>UK <code>(account_id, asset)</code></td><td>wallets</td><td>同帳戶同資產只有一個錢包</td></tr>
+    <tr><td>UK <code>block_index</code></td><td>blocks</td><td>區塊序號唯一，鏈不分岔</td></tr>
+    <tr><td>UK <code>request_key</code></td><td>idempotency_keys</td><td>同一 Idempotency-Key 重送只處理一次</td></tr>
+    <tr><td>UK <code>transfer_id</code></td><td>on_chain_transfers</td><td>鏈上轉帳單號唯一</td></tr>
+  </table>
+  <p class="note">更完整的欄位型別、長度見 Entity；本表只列「讀圖時最該注意」的約束。</p>
+</section>
+</body>
+</html>
