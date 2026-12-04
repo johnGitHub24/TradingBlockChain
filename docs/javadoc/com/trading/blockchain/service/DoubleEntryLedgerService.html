@@ -190,7 +190,10 @@ loadScripts(document, 'script');</script>
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../domain/LedgerEntry.html" title="class in com.trading.blockchain.domain">LedgerEntry</a>&gt;</span>&nbsp;<span class="element-name">post</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="DoubleEntryLedgerService.LedgerLineDraft.html" title="class in com.trading.blockchain.service">DoubleEntryLedgerService.LedgerLineDraft</a>&gt;&nbsp;lines,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;referenceId,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;chainSummary)</span></div>
-<div class="block">過帳一組分錄並上鏈。</div>
+<div class="block">過帳一組分錄並上鏈。
+ <p>【技巧】平衡檢查依資產分組：每種資產各自加總必須為 0。不分組時，「USDT −5,000 ＋ BTC +5,000」
+ 加總為 0 會被誤判為平衡，但其實是用 USDT 換了數量不對的 BTC。
+ <p>【概念】同一個交易內，任一資產不平衡即整筆拒絕（交易回滾，沒有任何分錄留下）。</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>lines</code> - 借貸列（amount 正借負貸）</dd>
