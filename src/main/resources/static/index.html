@@ -41,6 +41,7 @@
       <a href="/blueprint/">系統運作藍圖</a>
       <a href="/docs/architecture.html">架構</a>
       <a href="/docs/codeGraphic.html">codeGraphic</a>
+      <a href="/docs/erModel.html" data-testid="nav-er-model">ER Model 教學</a>
       <a href="/docs/portals/test-reports.html">測試報告</a>
     </div>
   </section>
@@ -54,15 +55,15 @@
       <div class="progress-col">
         <h3 class="progress-h done">已完成（Demo）</h3>
         <ul class="progress-list">
-          <li><span class="badge ok">DONE</span> 開戶／入金／錢包凍結</li>
-          <li><span class="badge ok">DONE</span> 限價撮合（價格＋時間、部分成交、取消）</li>
-          <li><span class="badge ok">DONE</span> 雙式記帳＋SHA-256 Hash Chain 驗證</li>
-          <li><span class="badge ok">DONE</span> 風控、冪等、Audit</li>
-          <li><span class="badge ok">DONE</span> JWT 登入＋BOLA 帳戶歸屬</li>
-          <li><span class="badge ok">DONE</span> Outbox Relay（日誌 Publisher）</li>
-          <li><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測</li>
-          <li><span class="badge ok">DONE</span> 鏈上橋接：SimpleWallet mock／web3＋轉帳／入金 API</li>
-          <li><span class="badge ok">DONE</span> hover tip（每鈕 data-trace → code-trace.json）</li>
+          <li><span class="badge ok">DONE</span> 開戶／入金／錢包凍結 <a class="story-link" href="#s1">看例子</a></li>
+          <li><span class="badge ok">DONE</span> 限價撮合（價格＋時間、部分成交、取消） <a class="story-link" href="#s2">看例子</a></li>
+          <li><span class="badge ok">DONE</span> 雙式記帳＋SHA-256 Hash Chain 驗證 <a class="story-link" href="#s3">看例子</a></li>
+          <li><span class="badge ok">DONE</span> 風控、冪等、Audit <a class="story-link" href="#s4">看例子</a></li>
+          <li><span class="badge ok">DONE</span> JWT 登入＋BOLA 帳戶歸屬 <a class="story-link" href="#s5">看例子</a></li>
+          <li><span class="badge ok">DONE</span> Outbox Relay（日誌 Publisher） <a class="story-link" href="#s6">看例子</a></li>
+          <li><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測 <a class="story-link" href="#s7">看例子</a></li>
+          <li><span class="badge ok">DONE</span> 鏈上橋接：SimpleWallet mock／web3＋轉帳／入金 API <a class="story-link" href="#s8">看例子</a></li>
+          <li><span class="badge ok">DONE</span> hover tip（每鈕 data-trace → code-trace.json） <a class="story-link" href="#s9">看例子</a></li>
         </ul>
       </div>
       <div class="progress-col">
@@ -78,6 +79,123 @@
       </div>
     </div>
     <p class="progress-foot">一句話：<strong>Demo 可展示</strong>；缺的是部署級環境與真訊息佇列／CI／上船。</p>
+  </section>
+
+  <section class="panel story-panel" id="story-panel" data-testid="story-panel">
+    <h2>範例 ⇄ 程式 對照（用操作看懂程式）</h2>
+    <p class="hint">不用先讀程式：先看「你做了什麼、數字怎麼變」，右欄就是<strong>執行這一步的程式（類別#方法）</strong>；點類別名可開 Javadoc。上方每個 DONE 項目對應下面一組。</p>
+    <p class="story-cast"><strong>故事角色：</strong>Alice（帳戶 1，有 USDT）、Bob（帳戶 2，有 BTC）；交易對 <code>BTC-USDT</code>。<strong>可用餘額 = balance − frozen</strong>。</p>
+
+    <details class="story" id="s1" open>
+      <summary><span class="badge ok">DONE</span> 開戶／入金／錢包凍結</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice 按「建立帳戶」→ <code>POST /api/accounts</code>：<code>users</code>、<code>accounts</code> 各新增 1 列，並自動建立 USDT／BTC 兩個空錢包（balance 0）</td><td><code data-ref="controller.AccountController#create"></code> → <code data-ref="service.AccountService#create"></code></td></tr>
+        <tr><td>2</td><td>Bob 同樣開戶（帳戶 2）</td><td>同上</td></tr>
+        <tr><td>3</td><td>Alice 入金 10,000 USDT → balance 10,000／frozen 0／<strong>可用 10,000</strong></td><td><code data-ref="controller.WalletController#deposit"></code> → <code data-ref="service.DepositService#deposit"></code> → <code data-ref="domain.Wallet#deposit"></code></td></tr>
+        <tr><td>4</td><td>Bob 入金 1 BTC → BTC 錢包 balance 1／可用 1</td><td>同上</td></tr>
+        <tr><td>5</td><td>Bob 掛賣單 0.5 BTC @ 50,000 → <strong>先凍結 0.5 BTC</strong>：balance 1／frozen 0.5／可用 0.5（凍結後不能再拿去別處用）</td><td><code data-ref="service.OrderService#place"></code> → <code data-ref="service.RiskService#validateAndFreezeSpec"></code> → <code data-ref="service.WalletService#freeze"></code> → <code data-ref="domain.Wallet#freeze"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s2">
+      <summary><span class="badge ok">DONE</span> 限價撮合（價格＋時間、部分成交、取消）</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice 掛買單 0.1 BTC @ 51,000 → 先凍結 5,100 USDT（可用剩 4,900）</td><td><code data-ref="service.OrderService#place"></code> → <code data-ref="service.WalletService#freeze"></code></td></tr>
+        <tr><td>2</td><td>撮合找對手：簿上賣單依「價格低 → 時間早」排序，Bob 的 50,000 排第一（同價則先掛的先成交＝時間優先）</td><td><code data-ref="matching.MatchingEngine#match"></code>、<code data-ref="matching.PriceTimePriority#restingComparator"></code></td></tr>
+        <tr><td>3</td><td>買價 51,000 ≥ 賣價 50,000 → 價格交叉，可成交</td><td><code data-ref="matching.PriceTimePriority#pricesCross"></code></td></tr>
+        <tr><td>4</td><td>成交價取<strong>簿上單價 50,000</strong>（不是 51,000）；數量 = min(0.1, 0.5) = 0.1；名目 5,000 USDT</td><td><code data-ref="matching.MatchingEngine#settle"></code></td></tr>
+        <tr><td>5</td><td>Alice：用掉凍結 5,000、<strong>退回差額 100</strong>（價格改善）→ USDT balance 5,000／frozen 0；BTC +0.1</td><td><code data-ref="domain.Wallet#consumeFrozen"></code>、<code data-ref="domain.Wallet#unfreeze"></code>、<code data-ref="domain.Wallet#credit"></code></td></tr>
+        <tr><td>6</td><td>Bob：BTC balance 0.9（另 0.4 仍凍結在掛單上）、USDT +5,000</td><td><code data-ref="domain.Wallet#consumeFrozen"></code>、<code data-ref="domain.Wallet#credit"></code></td></tr>
+        <tr><td>7</td><td>狀態：Alice 單 <code>FILLED</code>；Bob 單 <code>PARTIALLY_FILLED</code>（成交 0.1／0.5，剩 0.4 留在訂單簿＝部分成交）</td><td><code data-ref="domain.TradeOrder#applyFill"></code></td></tr>
+        <tr><td>8</td><td>Bob 取消剩餘 → <code>DELETE /api/orders/{id}</code>：解凍 0.4 BTC，狀態 <code>CANCELLED</code></td><td><code data-ref="controller.OrderController#cancel"></code> → <code data-ref="service.OrderService#cancel"></code> → <code data-ref="domain.TradeOrder#cancel"></code>、<code data-ref="service.WalletService#unfreeze"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s3">
+      <summary><span class="badge ok">DONE</span> 雙式記帳＋SHA-256 Hash Chain 驗證</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>上面那筆成交寫 4 列分錄：Alice USDT −5,000、Alice BTC +0.1、Bob BTC −0.1、Bob USDT +5,000；<strong>合計必須 = 0</strong></td><td><code data-ref="service.DoubleEntryLedgerService#post"></code></td></tr>
+        <tr><td>2</td><td>若合計 ≠ 0 → 丟 <code>ledger not balanced</code>，整筆交易回滾（不會有半套帳）</td><td>同上</td></tr>
+        <tr><td>3</td><td>每次過帳追加區塊 #n：<code>hash = SHA-256(index + previousHash + 交易摘要 + timestamp)</code>，並接在上一塊後面</td><td><code data-ref="service.BlockchainLedgerService#appendBlock"></code> → <code data-ref="blockchain.BlockHashCalculator#calculateHash"></code> → <code data-ref="blockchain.HashUtil#sha256"></code></td></tr>
+        <tr><td>4</td><td><code>GET /api/blockchain/verify</code> → 逐塊重算 hash、比對 previousHash → <code>valid=true</code>「chain intact」</td><td><code data-ref="controller.BlockchainController#verify"></code> → <code data-ref="service.BlockchainLedgerService#verify"></code></td></tr>
+        <tr><td>5</td><td>假設有人直接把區塊 #3 的交易摘要改掉 → 重算 hash 對不上 → <code>valid=false</code>（竄改被發現）</td><td>同上</td></tr>
+        <tr><td>6</td><td>要更正帳務不能改舊分錄，只能<strong>追加反向分錄</strong>（歷史只新增、不修改）</td><td><code data-ref="service.DoubleEntryLedgerService#post"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s4">
+      <summary><span class="badge ok">DONE</span> 風控、冪等、Audit</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice 買 0.00001 BTC → <code>400 quantity below minimum</code>（下限 0.0001）</td><td><code data-ref="service.RiskService#validateAndFreezeSpec"></code></td></tr>
+        <tr><td>2</td><td>買 100 BTC @ 50,000 = 5,000,000 &gt; 上限 1,000,000 → <code>400 order notional exceeds risk limit</code></td><td>同上</td></tr>
+        <tr><td>3</td><td>USDT 可用不足 → <code>400 insufficient USDT balance</code>；被拒的單<strong>不凍結、不落單</strong></td><td>同上；錯誤轉 400：<code data-ref="common.GlobalExceptionHandler#handleIllegal"></code></td></tr>
+        <tr><td>4</td><td>Alice 帶 <code>Idempotency-Key: k1</code> 下單；網路卡住又重送同一個 key → <strong>直接回放第一次回應</strong>，只凍結一次、只有一張單</td><td><code data-ref="controller.OrderController#place"></code> → <code data-ref="service.IdempotencyService#find"></code>／<code data-ref="service.IdempotencyService#save"></code></td></tr>
+        <tr><td>5</td><td><code>audit_logs</code> 留下：<code>ACCOUNT_CREATE</code>、<code>DEPOSIT</code>、<code>ORDER_PLACE</code>、<code>ORDER_CANCEL</code>、<code>CHAIN_DEPOSIT</code>、<code>CHAIN_TRANSFER</code> → 事後可查「誰在何時做了什麼」</td><td><code data-ref="service.AuditService#record"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s5">
+      <summary><span class="badge ok">DONE</span> JWT 登入＋BOLA 帳戶歸屬</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice <code>POST /api/auth/login</code> → 回傳 JWT token</td><td><code data-ref="controller.AuthController#login"></code> → <code data-ref="security.JwtTokenProvider#generateToken"></code></td></tr>
+        <tr><td>2</td><td>之後每個請求帶 <code>Authorization: Bearer …</code> → Filter 驗 token、取出 username</td><td><code data-ref="security.JwtAuthenticationFilter"></code> → <code data-ref="security.JwtTokenProvider#validateToken"></code>、<code data-ref="security.JwtTokenProvider#getUsername"></code></td></tr>
+        <tr><td>3</td><td>開戶、登入是公開的；其他 <code>/api/**</code> 要驗證，沒帶憑證 → <code>401</code></td><td><code data-ref="security.SecurityConfig"></code></td></tr>
+        <tr><td>4</td><td>Alice 用<strong>自己的 token</strong> 對 <code>accountId=2</code>（Bob）下單 → <code>403 account ownership mismatch</code>（BOLA：不能操作別人的帳戶）</td><td><code data-ref="security.AccountOwnershipGuard#requireOwnsAccount"></code>（<code data-ref="service.OrderService#place"></code> 一開始就呼叫）</td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s6">
+      <summary><span class="badge ok">DONE</span> Outbox Relay（日誌 Publisher）</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice 入金、或上面那筆成交時，<strong>同一個交易</strong>多寫一列 <code>outbox_events</code>（published=false）＝「待通知」</td><td><code data-ref="outbox.OutboxService#enqueue"></code>（由 <code data-ref="service.DepositService#deposit"></code>、<code data-ref="matching.MatchingEngine#settle"></code> 呼叫）</td></tr>
+        <tr><td>2</td><td>背景每 2 秒撈最多 50 筆還沒發布的事件</td><td><code data-ref="outbox.OutboxRelay#publishBatch"></code></td></tr>
+        <tr><td>3</td><td>交給 Publisher 發布（目前只印一行日誌，尚未接 Kafka）</td><td><code data-ref="outbox.LoggingOutboxPublisher#publish"></code></td></tr>
+        <tr><td>4</td><td>成功 → <code>published=true</code>、寫 <code>published_at</code>；失敗不標記，下一輪重試（不會漏通知）</td><td><code data-ref="outbox.OutboxRelay#publishBatch"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s7">
+      <summary><span class="badge ok">DONE</span> 同埠 UI／操作手冊／check＋Release 煙測</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應</th></tr>
+        <tr><td>1</td><td>開 <code>http://localhost:8099/</code>，按「建立帳戶」「入金」「下單」＝重演上面故事</td><td><code>static/index.html</code>、<code>static/app.js</code></td></tr>
+        <tr><td>2</td><td>點「操作手冊」→ 程式自動操作瀏覽器、截圖、加編號紅框</td><td><code>docs/manual/flows.mjs</code>（<code>.\docs\run-manual.ps1</code>）</td></tr>
+        <tr><td>3</td><td>日常驗證：單元＋整合測試全綠</td><td><code>.\scripts\check.ps1</code></td></tr>
+        <tr><td>4</td><td>真的開埠跑一遍劇情（健康、API、UI）</td><td><code>.\docs\run-release-gate.ps1</code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s8">
+      <summary><span class="badge ok">DONE</span> 鏈上橋接：SimpleWallet mock／web3＋轉帳／入金 API</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應程式</th></tr>
+        <tr><td>1</td><td>Alice <code>POST /api/chain/deposit</code>（帳戶 1、金額）→ 入金到合約</td><td><code data-ref="controller.TransferController#chainDeposit"></code> → <code data-ref="service.OnChainTransferService#chainDeposit"></code></td></tr>
+        <tr><td>2</td><td>呼叫合約 <code>deposit</code>：預設 <strong>mock</strong>（記憶體餘額＋假 txHash <code>0xmock…</code>）；改 <code>web3</code> 模式才連真節點</td><td><code data-ref="chain.ChainGateway"></code> → <code data-ref="chain.MockChainGateway#deposit"></code></td></tr>
+        <tr><td>3</td><td>Alice <code>POST /api/transfers</code>（from 1 → to 2、金額）</td><td><code data-ref="controller.TransferController#transfer"></code> → <code data-ref="service.OnChainTransferService#transfer"></code></td></tr>
+        <tr><td>4</td><td>先驗證：是不是自己的帳戶（BOLA）、from ≠ to、金額沒超風控上限；任一不過 → 拒絕</td><td><code data-ref="service.OnChainTransferService#transfer"></code></td></tr>
+        <tr><td>5</td><td>付款地址由 <code>fromAccountId</code> 對照產生，<strong>客戶端不能偽造付款方</strong></td><td><code data-ref="chain.DemoAddressBook"></code></td></tr>
+        <tr><td>6</td><td>合約轉帳 → 確認後狀態 <code>CONFIRMED</code>（失敗則 <code>FAILED</code>＋audit <code>CHAIN_TRANSFER_FAILED</code>）</td><td><code data-ref="chain.MockChainGateway#transfer"></code></td></tr>
+        <tr><td>7</td><td>最後才寫雙式帳本＋Hash Chain＋audit <code>CHAIN_TRANSFER</code>（六步：API → 驗證 → 合約 → 確認 → 帳本 → 鏈）</td><td><code data-ref="service.DoubleEntryLedgerService#post"></code>、<code data-ref="service.AuditService#record"></code></td></tr>
+      </table>
+    </details>
+
+    <details class="story" id="s9">
+      <summary><span class="badge ok">DONE</span> hover tip（每鈕 data-trace → code-trace.json）</summary>
+      <table class="story-table">
+        <tr><th>#</th><th>範例（操作 → 結果）</th><th>對應</th></tr>
+        <tr><td>1</td><td>滑鼠停在下方「建立帳戶」鈕 → 浮出提示：<code>POST /api/accounts</code> → <code data-ref="controller.AccountController#create"></code> → <code data-ref="service.AccountService#create"></code>，每格附中文（「開戶並初始化 USDT／BTC 錢包」）</td><td><code>static/code-trace.json</code> 的 <code>action:createAccount</code></td></tr>
+        <tr><td>2</td><td>每個按鈕各有一個 <code>data-trace</code>，滑到哪個鈕就顯示哪一條呼叫鏈＝<strong>這一頁上每個操作都能對照到程式</strong></td><td><code>static/chain-trace.js</code></td></tr>
+        <tr><td>3</td><td>有人改了方法名或路徑、卻沒更新對照表 → 測試失敗擋下，所以這份「操作 ⇄ 程式」對照不會悄悄過期</td><td><code>CodeTraceMapTest</code></td></tr>
+      </table>
+    </details>
+
+    <p class="progress-foot">維護：改了方法名或流程，請同步更新本區與 <code>code-trace.json</code>；表中類別名會自動連到 Javadoc（<code>story-ref.js</code>）。</p>
   </section>
 
   <section class="panel" id="auth-panel">
@@ -153,5 +271,6 @@
 <script src="/service-verification-panel.js"></script>
 <script src="/app.js"></script>
 <script src="/chain-trace.js"></script>
+<script src="/story-ref.js"></script>
 </body>
 </html>

@@ -14,6 +14,35 @@
   <h1>UI Smoke Runner</h1>
   <p>Case：ACCOUNT／DEPOSIT／CHAIN · ORDER-001 · 對齊 docs/testing.md</p>
   <pre id="log" data-testid="smoke-status" data-value="running">starting…</pre>
+
+  <h2>輸出對照表（每一行在做什麼）</h2>
+  <p>左欄是畫面上 <code>log</code> 會印出的文字；右兩欄說明它對應的動作與程式。失敗時會印 <code>FAIL</code> 加錯誤訊息，對照「失敗時看哪裡」即可定位。</p>
+  <table>
+    <tr><th>輸出</th><th>步驟與呼叫</th><th>代表什麼</th><th>失敗時看哪裡</th></tr>
+    <tr><td><code>ready</code></td><td>頁面載入，<code>suite.js</code> 開始執行</td><td>腳本已啟動</td><td>檢查 <code>/test/suite.js</code> 是否 404（改了靜態檔需重啟 bootRun）</td></tr>
+    <tr><td><code>HEALTH UP</code></td><td><code>GET /actuator/health</code></td><td>服務已開埠，狀態為 UP</td><td>服務沒啟動或埠不是 8099</td></tr>
+    <tr><td><code>CHAIN valid=true blocks=N</code></td><td><code>GET /api/blockchain/verify</code>（測試開始時）</td><td>目前 <code>blocks</code> 表共 N 塊，且 Hash Chain 完整</td><td><code>valid=false</code> 表示區塊被竄改或斷鏈，看 <code>BlockchainLedgerService#verify</code> 回傳的訊息</td></tr>
+    <tr><td><code>ACCOUNT 4</code></td><td><code>POST /api/accounts</code>，帳號為 <code>smoke_時間戳</code>，密碼 <code>secret12</code></td><td>開戶成功，回傳的新帳戶編號是 4。開戶會追加 1 塊（OPEN_ACCOUNT）</td><td>非 2xx：看 <code>AccountService#create</code> 與 <code>GlobalExceptionHandler</code> 的錯誤碼</td></tr>
+    <tr><td><code>DEPOSIT available=1000</code></td><td><code>POST /api/wallets/deposit</code>，Basic 認證，入金 1000 USDT，帶 <code>Idempotency-Key</code></td><td>入金成功，可用餘額 = balance − frozen = 1000。入金會寫雙式帳本、追加 1 塊、寫 outbox 與 audit</td><td>401：認證失敗；400／409：看 <code>DepositService#deposit</code> 與冪等邏輯 <code>IdempotencyService</code></td></tr>
+    <tr><td><code>CHAIN_AFTER_DEPOSIT ok blocks=M</code></td><td><code>GET /api/blockchain/verify</code>（入金後）</td><td>鏈仍然完整；M 應比前一次多 2（開戶 1 塊＋入金 1 塊），例如 5 → 7</td><td>M 沒增加表示寫入沒落到 <code>blocks</code>；<code>valid=false</code> 表示鏈被破壞</td></tr>
+    <tr><td><code>ORDER_PLACE orderId=N status=OPEN remaining=0.01</code></td><td><code>POST /api/orders</code>，BUY BTC-USDT 0.01 @ 1000（名目 10 USDT），帶 <code>Idempotency-Key</code></td><td>下單成功，狀態為 OPEN（無對手盤，不成交）。下單前先凍結 10 USDT（風控 <code>RiskService</code> → <code>WalletService#freeze</code>），並追加 1 塊（<code>BlockchainLedgerService#appendBlock</code>）</td><td>非 2xx：看 <code>RiskService</code> 的拒單訊息（最小量、名目上限、餘額不足）；狀態不是 OPEN 看 <code>MatchingEngine#match</code></td></tr>
+    <tr><td><code>ORDERBOOK bid@1000 present</code></td><td><code>GET /api/orderbook/BTC-USDT</code></td><td>訂單簿買方出現 1000 的價位，證明委託真的掛在簿上（下單時會清掉此交易對的快取）</td><td><code>FAIL order not found on bids @1000</code>：看 <code>OrderService#place</code> 是否有寫入簿，或 <code>OrderBookCache</code> 是否沒有 evict</td></tr>
+    <tr><td><code>CHAIN_AFTER_ORDER ok blocks=N (+1)</code></td><td><code>GET /api/blockchain/verify</code>（下單後）</td><td>鏈仍完整，且比下單前多 1 塊（ORDER 那一塊）；括號內是增加數量</td><td><code>FAIL chain did not grow after order</code>：下單沒有呼叫 <code>appendBlock</code>；<code>valid=false</code>：鏈被破壞</td></tr>
+    <tr><td><code>ORDER_CANCEL orderId=N status=CANCELLED</code></td><td><code>DELETE /api/orders/{id}</code>，同一帳戶的 Basic 認證</td><td>取消成功，狀態為 CANCELLED，凍結的 10 USDT 解凍（<code>OrderService#cancel</code>）；同樣追加 1 塊（ORDER_CANCEL）</td><td>403：不是同一帳戶（BOLA 擋下）；409／400：狀態不允許取消，看 <code>TradeOrder#cancel</code></td></tr>
+    <tr><td><code>CHAIN_AFTER_CANCEL ok blocks=N (+1)</code></td><td><code>GET /api/blockchain/verify</code>（取消後）</td><td>鏈仍完整，且再比取消前多 1 塊</td><td>同上：沒增加看 <code>cancel</code> 是否寫入鏈；<code>valid=false</code> 表示鏈被破壞</td></tr>
+    <tr><td><code>ALL_UI_SMOKE_OK</code></td><td>全部步驟通過</td><td>自動化驗證通過，<code>data-value</code> 會被設為 <code>completed</code></td><td>—</td></tr>
+    <tr><td><code>FAIL …</code></td><td>任一步驟拋出例外</td><td>測試失敗，<code>data-value</code> 會被設為 <code>failed</code></td><td>錯誤訊息中的 HTTP 狀態碼或訊息對照上面各列</td></tr>
+  </table>
+
+  <p class="note"><b>範圍：</b>本頁走一條完整劇情：開戶 → 入金 → 下單 → 查訂單簿 → 取消，每一步都檢查 Hash Chain 是否完整、區塊是否增加。<b>撮合成交</b>（兩方對價、部分成交、價格改善）與<b>鏈上轉帳</b>不在本頁，由單元與整合測試覆蓋（見 <code>docs/testing.md</code>）。</p>
+
+  <style>
+    table { border-collapse: collapse; width: 100%; margin: .6rem 0 1rem; font-size: .88rem; }
+    th, td { border: 1px solid #2a3648; padding: .4rem .6rem; text-align: left; vertical-align: top; }
+    th { background: #1a2332; }
+    h2 { font-size: 1.1rem; color: #10b981; margin-top: 1.4rem; }
+    .note { font-size: .85rem; color: #9aa7b8; border-left: 3px solid #3d9cfd; padding: .4rem .7rem; background: #1a2332; }
+  </style>
   <script src="/test/suite.js"></script>
 </body>
 </html>

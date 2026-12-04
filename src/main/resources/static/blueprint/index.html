@@ -2,11 +2,21 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>TradingBlockChain 藍圖</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
   <style>
-    body { font-family: "Noto Sans TC", sans-serif; margin: 2rem; background: #0f1419; color: #e7ecf3; }
+    body { font-family: "Noto Sans TC", sans-serif; margin: 2rem; background: #0f1419; color: #e7ecf3; line-height: 1.6; max-width: 1100px; }
     a { color: #3d9cfd; }
     code { background: #1a2332; padding: .1rem .35rem; border-radius: 4px; }
+    h3 { font-size: 1rem; color: #9dffc0; margin: 1.2rem 0 .4rem; }
+    ul, ol { margin: .4rem 0 .6rem 1.4rem; }
+    table { border-collapse: collapse; width: 100%; margin: .6rem 0; font-size: .88rem; }
+    th, td { border: 1px solid #2a3648; padding: .4rem .6rem; text-align: left; vertical-align: top; }
+    th { background: #1a2332; }
+    h2 { font-size: 1.1rem; color: #10b981; border-bottom: 1px solid #2d3a4f; padding-bottom: .3rem; margin-top: 1.6rem; }
+    .mermaid { background: #1a2332; border: 1px solid #2d3a4f; border-radius: 10px; padding: 1rem; overflow-x: auto; margin: .6rem 0; }
+    .note { font-size: .85rem; color: #9aa7b8; border-left: 3px solid #3d9cfd; padding: .4rem .7rem; background: #1a2332; }
   </style>
 </head>
 <body>
@@ -18,6 +28,137 @@
     <li>掛單撮合 <code>POST /api/orders</code></li>
     <li>驗證鏈 <code>GET /api/blockchain/verify</code></li>
   </ol>
-  <p>入口：<a href="/">Demo 首頁</a> · <a href="/docs/codeGraphic.html">CodeGraphic</a> · <a href="/swagger-ui.html">Swagger</a></p>
+  <p>入口：<a href="/">Demo 首頁</a> · <a href="/docs/codeGraphic.html">CodeGraphic</a> · <a href="/swagger-ui.html">Swagger</a> · <a href="/docs/erModel.html">ER Model 教學</a> · <a href="/docs/glossary.html">名詞小辭典</a></p>
+
+  <h2 id="flow">主流程圖（四步）</h2>
+  <p>先開戶，再入金，之後才能掛單撮合；每一步都會追加 Hash Chain 區塊，最後用 verify 重算整條鏈。</p>
+  <div class="mermaid">
+flowchart LR
+  S1["1 開戶<br/>POST /api/accounts"] --> S2["2 入金<br/>POST /api/wallets/deposit"]
+  S2 --> S3["3 掛單撮合<br/>POST /api/orders"]
+  S3 --> S4["4 驗證鏈<br/>GET /api/blockchain/verify"]
+  S1 -. "追加區塊 #1<br/>OPEN_ACCOUNT" .-> BC[("Hash Chain<br/>blocks 表")]
+  S2 -. "追加區塊 #2<br/>DEPOSIT" .-> BC
+  S3 -. "追加區塊 #3…<br/>下單＋每筆成交各一塊" .-> BC
+  S4 -. "只讀：從 #1 重算到最後" .-> BC
+  </div>
+  <p class="note">虛線＝「寫入／讀取 blocks 表」。<b>追加區塊 = 在 blocks 表最後面新增一列</b>，只新增、不修改、不刪除；<b>重算 = verify 把每一列的指紋重新算一次</b>，對不上就代表有人改過。詳見下一節。</p>
+
+  <h2 id="block">「追加區塊」是什麼意思？（白話＋範例）</h2>
+  <p><b>類比：</b>一本只能往後寫的日記本。每寫一頁，就在頁首抄上<b>前一頁的指紋</b>，再替這一頁算出<b>自己的指紋</b>。想偷偷改前面某一頁，那一頁的指紋就變了，後面所有頁抄的「前一頁指紋」全部對不上，一驗就破功。</p>
+  <ul>
+    <li><b>追加區塊</b>＝在 <code>blocks</code> 表新增一列（程式：<code>BlockchainLedgerService#appendBlock</code>）。</li>
+    <li>每列＝一個「區塊」：<code>block_index</code>（第幾塊）、<code>previous_hash</code>（上一塊的指紋）、<code>transaction_data</code>（這次發生什麼）、<code>timestamp</code>、<code>current_hash</code>（本塊指紋）。</li>
+    <li><b>指紋公式：</b><code>current_hash = SHA-256( index + previous_hash + transaction_data + timestamp )</code>（<code>BlockHashCalculator#calculateHash</code>）。</li>
+    <li>第一塊沒有上一塊，<code>previous_hash</code> 固定用 <code>0000000000000000</code>（創世值）。</li>
+    <li><b>什麼時候會追加？</b>開戶、每次過帳（入金、成交、鏈上轉帳）、下單、取消。所以「掛單撮合」一步可能追加多塊：下單 1 塊＋每筆成交各 1 塊。</li>
+  </ul>
+  <p class="note"><b>注意：上面的指紋公式是本專案的教學簡化版，不是區塊鏈的通用標準。</b>真實區塊鏈的欄位與雜湊方式不同，例如比特幣用 SHA-256 做兩次、只把交易的 Merkle root 放進區塊頭、靠 Proof of Work（找 nonce）增加改寫成本；以太坊用 Keccak-256 與 RLP 編碼。</p>
+  <table>
+    <tr><th>項目</th><th>本專案（教學）</th><th>比特幣</th><th>以太坊</th></tr>
+    <tr><td>雜湊演算法</td><td>SHA-256</td><td>SHA-256 做兩次</td><td>Keccak-256</td></tr>
+    <tr><td>區塊頭內容</td><td>index + previousHash + 交易摘要字串 + timestamp</td><td>版本、前塊雜湊、Merkle root、時間、難度目標、nonce</td><td>父區塊雜湊、state／交易／收據 root、時間、nonce 等</td></tr>
+    <tr><td>交易如何放入</td><td>摘要字串直接串接</td><td>只放 Merkle root</td><td>Merkle Patricia Trie root</td></tr>
+    <tr><td>共識（誰能寫入）</td><td>無，單機寫入</td><td>Proof of Work</td><td>Proof of Stake</td></tr>
+    <tr><td>欄位編碼</td><td>字串串接</td><td>固定寬度二進位</td><td>RLP</td></tr>
+  </table>
+  <p class="note"><b>已知缺口：</b>欄位直接串接、沒有分隔符，依程式碼推算 <code>index=1, data="23", ts=1000</code> 與 <code>index=1, data="2", ts=31000</code> 串出來都是 <code>231000</code>，雜湊會相同。本專案摘要格式固定，實際利用機會低，但屬於公式設計的缺口（程式尚未修正）。</p>
+
+  <h3>類比：追加區塊 ≈ 在 LinkedList 尾端接節點</h3>
+  <p>結構上很像單向鏈表：每個區塊只記得前一塊，新區塊接在尾端，驗證時從頭走到尾。差別在「指標」的內容：</p>
+  <table>
+    <tr><th>項目</th><th>Java LinkedList</th><th>本專案的區塊鏈</th></tr>
+    <tr><td>指標內容</td><td>記憶體位址（參考）</td><td>前一塊的雜湊值（<code>previous_hash</code>）</td></tr>
+    <tr><td>節點被改動時</td><td>指標仍指向同一物件，結構不變</td><td>內容一改，雜湊就變，下一塊的 <code>previous_hash</code> 對不上</td></tr>
+    <tr><td>存放位置</td><td>記憶體</td><td><code>blocks</code> 表，靠 <code>block_index</code> 排序</td></tr>
+    <tr><td>找尾端</td><td>通常有 tail 參考</td><td>查 <code>block_index</code> 最大的一列</td></tr>
+    <tr><td>方向</td><td>通常有 prev 與 next</td><td>只有往前指（每塊只存前一塊的雜湊）</td></tr>
+  </table>
+  <pre class="note" style="white-space:pre;overflow-x:auto">LinkedList:   [A|next→] → [B|next→] → [C|null]      指標是位址，改 B 的值指標仍有效
+
+區塊鏈:       #1 hash=3379…  ←  #2 prev=3379… hash=6660…  ←  #3 prev=6660… hash=2288…
+              指標是前一塊的雜湊，改 #2 的內容，#3 的 prev 就對不上</pre>
+  <p class="note"><b>雜湊指標（hash pointer）</b>：把指標換成「被指向物件的雜湊值」。它同時做到兩件事：找得到前一塊，也能發現前一塊被改過。所以「追加區塊」可理解為：在鏈表尾端接一個新節點，並把尾端的雜湊抄進新節點。</p>
+
+  <h3>範例：Alice 開戶 → 入金 10,000 USDT → 掛買單</h3>
+  <p class="note">以下是<b>簡化示意</b>（時間戳用 1000／2000／3000、摘要縮短）；指紋是我用上面的公式真的算出來的前 12 碼。實際摘要與時間戳（毫秒）比較長，但規則完全一樣。</p>
+  <table>
+    <tr><th>步驟</th><th>追加後 blocks 多一列</th><th>previous_hash（抄上一塊）</th><th>transaction_data</th><th>current_hash（本塊指紋）</th></tr>
+    <tr><td>1 開戶</td><td>#1</td><td><code>0000000000000000</code>（創世）</td><td>OPEN_ACCOUNT accountId=1</td><td><code>3379c410ae2a…</code></td></tr>
+    <tr><td>2 入金</td><td>#2</td><td><code>3379c410ae2a…</code>（＝#1 的指紋）</td><td>DEPOSIT 10000 USDT account=1</td><td><code>6660767b4796…</code></td></tr>
+    <tr><td>3 掛單</td><td>#3</td><td><code>6660767b4796…</code>（＝#2 的指紋）</td><td>BUY BTC-USDT qty=0.1 px=51000 orderId=1</td><td><code>2288b94c8626…</code></td></tr>
+  </table>
+  <div class="mermaid">
+flowchart LR
+  B0["創世值<br/>0000000000000000"] --> B1["#1 OPEN_ACCOUNT<br/>prev=0000…<br/>hash=3379c410…"]
+  B1 -- "#1 的指紋被抄進 #2" --> B2["#2 DEPOSIT 10000 USDT<br/>prev=3379c410…<br/>hash=6660767b…"]
+  B2 -- "#2 的指紋被抄進 #3" --> B3["#3 BUY 0.1 BTC @51000<br/>prev=6660767b…<br/>hash=2288b94c…"]
+  </div>
+
+  <h3>驗證鏈（重算）在做什麼？</h3>
+  <p><code>GET /api/blockchain/verify</code> 從 #1 開始逐塊檢查三件事（<code>BlockchainLedgerService#verify</code>）：</p>
+  <ol>
+    <li><b>編號連續</b>：#1、#2、#3…不能跳號（否則 <code>index gap</code>）。</li>
+    <li><b>連結正確</b>：這一塊的 <code>previous_hash</code> 必須等於上一塊的 <code>current_hash</code>（否則 <code>previousHash mismatch at block N</code>）。</li>
+    <li><b>指紋正確</b>：用這一塊的欄位<b>重新算一次</b> SHA-256，必須等於它存的 <code>current_hash</code>（否則 <code>hash mismatch at block N</code>）。</li>
+  </ol>
+  <p>全部通過回 <code>valid=true</code>、「chain intact」。</p>
+  <p><b>竄改範例：</b>有人把 #2 的 <code>DEPOSIT 10000 USDT</code> 偷偷改成 <code>DEPOSIT 99999 USDT</code>。重算 #2 得到 <code>54d98b15c555…</code>，和存的 <code>6660767b4796…</code> 不同 → verify 回 <code>valid=false</code>，訊息 <code>hash mismatch at block 2</code>。就算他連 #2 的指紋也一起改，#3 抄的 <code>previous_hash</code> 還是舊的 <code>6660767b…</code> → 又在 #3 被抓到（<code>previousHash mismatch at block 3</code>）。</p>
+  <p class="note"><b>這個範例只說明「改一塊會被發現」。</b>若有人能直接寫資料庫，把 #2 之後每一塊全部重算雜湊並改寫，<code>verify</code> 會回 <code>valid=true</code>，偵測不到。本專案是單機、沒有 Proof of Work，也沒有其他節點保存副本來核對，所以無法防止整條鏈被重寫。真實區塊鏈靠 PoW（重算成本高）與多節點各自保存完整鏈，才讓改寫變得昂貴且容易被發現。</p>
+  <div class="mermaid">
+flowchart TD
+  V["verify 從 #1 開始"] --> C1{"編號連續？"}
+  C1 -- 否 --> F1["valid=false · index gap"]
+  C1 -- 是 --> C2{"previous_hash<br/>= 上一塊 current_hash？"}
+  C2 -- 否 --> F2["valid=false · previousHash mismatch"]
+  C2 -- 是 --> C3{"重算 SHA-256<br/>= 存的 current_hash？"}
+  C3 -- 否 --> F3["valid=false · hash mismatch"]
+  C3 -- 是 --> N{"還有下一塊？"}
+  N -- 是 --> C1
+  N -- 否 --> OK["valid=true · chain intact"]
+  </div>
+  <p class="note">這是「教學用的 Hash Chain」：只做到<b>單點改寫的偵測</b>（改一塊卻沒重算後面），沒有 PoW、沒有多節點共識；用途是讓帳務歷史「改了就看得出來」。同時請注意：真正的錢（<code>wallets</code>／<code>ledger_entries</code>）在資料庫表裡，區塊只是它們的「防偽指紋日誌」。</p>
+
+  <h2 id="order">掛單撮合細節</h2>
+  <div class="mermaid">
+flowchart TD
+  P["POST /api/orders"] --> K{"Idempotency-Key<br/>已處理過？"}
+  K -- 是 --> R0["回放原回應"]
+  K -- 否 --> RK["RiskService 風控<br/>帳戶／最小量／名目上限／餘額"]
+  RK -- 不通過 --> E["拒單（400）"]
+  RK -- 通過 --> FZ["WalletService 凍結資產"]
+  FZ --> OD["落單 orders"]
+  OD --> ME["MatchingEngine<br/>價格-時間優先"]
+  ME -- 有對手盤 --> TR["trades + 雙式記帳 + outbox"]
+  ME -- 無對手盤 --> OB["留在訂單簿"]
+  TR --> BK["追加區塊"]
+  OB --> BK
+  </div>
+
+  <h2 id="runtime">Runtime 分層</h2>
+  <div class="mermaid">
+flowchart TB
+  UI["Demo UI（static）"] --> C["Controller<br/>只做 HTTP 轉換"]
+  C --> S["Service<br/>@Transactional"]
+  S --> R["Repository"]
+  S --> M["MatchingEngine"]
+  S --> B["BlockchainLedgerService"]
+  R --> DB[("H2 / PostgreSQL")]
+  </div>
+
+  <h2 id="er">資料模型（ER 簡圖）</h2>
+  <p>欄位級完整圖與教學見 <a href="/docs/erModel.html">ER Model 教學</a>；權威為 <code>docs/資料庫設計.md</code>。</p>
+  <div class="mermaid">
+erDiagram
+  users ||--o| accounts : "開戶"
+  accounts ||--o{ wallets : "錢包"
+  accounts ||--o{ orders : "下單"
+  orders ||--o{ trades : "成交"
+  accounts ||--o{ ledger_entries : "記帳"
+  blocks ||--o| blocks : "previous_hash"
+  </div>
+
+  <p class="note">非權威 VIEW：契約以 API規格書.md／docs/architecture.md 為準；改架構時同步更新本頁、docs/codeGraphic.html、docs/erModel.html。</p>
+  <script>mermaid.initialize({ startOnLoad: true, theme: 'dark' });</script>
 </body>
 </html>

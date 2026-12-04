@@ -188,3 +188,21 @@ button[data-trace]:hover {
   font-size: .82rem;
   background: rgba(26, 35, 50, .55);
 }
+
+/* 範例 ⇄ 程式 對照（story-panel） */
+.story-panel { border-color: #2f4a6a; }
+.story-cast { margin: 0.4rem 0 0.8rem; font-size: 0.9rem; }
+.story { border: 1px solid var(--line); border-radius: 8px; margin: 0.5rem 0; background: #0d141d; }
+.story > summary { cursor: pointer; padding: 0.55rem 0.8rem; font-weight: 600; }
+.story[open] > summary { border-bottom: 1px solid var(--line); }
+.story-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; line-height: 1.5; }
+.story-table th, .story-table td { border-top: 1px solid var(--line); padding: 0.45rem 0.7rem; text-align: left; vertical-align: top; }
+.story-table th { color: var(--muted); font-weight: 600; background: #0a0f16; border-top: 0; }
+.story-table td:first-child, .story-table th:first-child { width: 2rem; text-align: center; }
+.story-table td:last-child { width: 38%; }
+.story-table code { font-family: var(--mono); font-size: 0.78rem; background: #0a0f16; padding: 0.05rem 0.3rem; border-radius: 4px; border: 1px solid var(--line); }
+.story-table td:last-child code { display: inline-block; margin: 0.1rem 0; }
+.story-table a { color: #7cc4ff; text-decoration: none; }
+.story-table a:hover { text-decoration: underline; }
+.story-link { font-size: 0.78rem; margin-left: 0.4rem; color: #7cc4ff; }
+@media (max-width: 860px) { .story-table td:last-child { width: auto; } }
