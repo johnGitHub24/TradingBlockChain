@@ -1,0 +1,202 @@
+{
+  "_說明": "範例 ⇄ 程式 對照表的「重點程式」展開內容。key = index.html 裡 code[data-ref] 的值（pkg.Class#method）。片段為重點擷取（省略 import／建構子／部分變數名），行內中文為教學註解，以原始碼為準。改方法名要同步改本檔與 index.html（StoryCodeMapTest 會擋）。",
+  "snippets": {
+    "controller.AccountController#create": {
+      "title": "入口只轉手：驗格式 → 呼叫 Service",
+      "code": [
+        "@PostMapping",
+        "@ResponseStatus(HttpStatus.CREATED)            // 成功回 201（不是 200）",
+        "public AccountResponse create(@Valid @RequestBody CreateAccountRequest request) {",
+        "    // @Valid：帳號 3～64 字、密碼 6～72 字；格式不對在這裡就被擋掉，不會進到業務層",
+        "    return accountService.create(request);     // Controller 不寫業務邏輯，只轉手",
+        "}"
+      ],
+      "notes": [
+        "Controller 只負責 HTTP：路徑、狀態碼、格式驗證；業務一律交給 Service。",
+        "POST /api/accounts 在安全設定裡是公開的（開戶前還沒有帳號可以登入）。"
+      ]
+    },
+    "service.AccountService#create": {
+      "title": "開戶：三張表同成同敗，並初始化 USDT／BTC 錢包",
+      "code": [
+        "@Transactional   // users、accounts、wallets 同成同敗：任何一步丟例外就整筆回滾",
+        "public AccountResponse create(CreateAccountRequest request) {",
+        "    if (userAccountRepository.findByUsername(request.username()).isPresent()) {",
+        "        throw new IllegalArgumentException(\"username already exists\");   // 帳號不可重複",
+        "    }",
+        "    UserAccount user = userAccountRepository.save(",
+        "            new UserAccount(request.username(), passwordEncoder.encode(request.password())));  // 只存密碼雜湊",
+        "    TradingAccount account = tradingAccountRepository.save(new TradingAccount(user.getId()));",
+        "",
+        "    // getOrCreate：有就取用、沒有才建立，重複呼叫不會多出第二個錢包",
+        "    walletService.getOrCreate(account.getId(), \"USDT\");   // quote：用來買",
+        "    walletService.getOrCreate(account.getId(), \"BTC\");    // base：用來賣",
+        "",
+        "    blockchainLedgerService.appendBlock(\"OPEN_ACCOUNT accountId=\" + account.getId() + ...);  // 上鏈留痕",
+        "    auditService.record(user.getId(), \"ACCOUNT_CREATE\", \"accountId=\" + account.getId());      // 稽核留痕",
+        "    return new AccountResponse(account.getId(), user.getId(), user.getUsername(), account.getStatus());",
+        "}"
+      ],
+      "notes": [
+        "一個 @Transactional 包住三張表：如果錢包建立失敗，剛存的使用者與帳戶也會一起回滾，不會留下「有帳號、沒錢包」的半成品。",
+        "密碼用 PasswordEncoder 存雜湊，資料庫裡看不到明文。",
+        "開戶同時建立 USDT 與 BTC 兩個零餘額錢包；錢包表有 (account_id, asset) 唯一約束，同一帳戶同一幣別只會有一個。",
+        "appendBlock（Hash Chain）與 auditService 各留一筆紀錄：前者讓帳本可驗證不被竄改，後者供事後稽核。"
+      ]
+    },
+    "controller.WalletController#deposit": {
+      "title": "冪等入口：同一個 Idempotency-Key 只入金一次",
+      "code": [
+        "@PostMapping(\"/deposit\")",
+        "public ResponseEntity<WalletResponse> deposit(",
+        "        @Valid @RequestBody DepositRequest request,",
+        "        @RequestHeader(value = \"Idempotency-Key\", required = false) String idempotencyKey) {",
+        "    var existing = idempotencyService.find(idempotencyKey);",
+        "    if (existing.isPresent()) {            // 這個 key 來過 → 直接回放上次的結果，不再入金",
+        "        return ResponseEntity.status(existing.get().getResponseStatus())",
+        "                .body(idempotencyService.readBody(existing.get(), WalletResponse.class));",
+        "    }",
+        "    WalletResponse body = depositService.deposit(request);                // 第一次才真的入金",
+        "    idempotencyService.save(idempotencyKey, HttpStatus.OK.value(), body); // 成功之後才記錄結果",
+        "    return ResponseEntity.ok(body);",
+        "}"
+      ],
+      "notes": [
+        "冪等：網路重送、手滑連點時，同一個 key 只會入金一次，第二次拿到和第一次一樣的回應。",
+        "Idempotency-Key 這個 header 是選填（required = false）。",
+        "金額由 DepositRequest 的 @DecimalMin 擋掉 0 與負數；真正的業務在 DepositService。"
+      ]
+    },
+    "service.DepositService#deposit": {
+      "title": "入金：改餘額＋雙式記帳＋稽核＋Outbox，同一個交易",
+      "code": [
+        "@Transactional   // 改餘額、記帳、稽核、Outbox 同成同敗",
+        "public WalletResponse deposit(DepositRequest request) {",
+        "    ownershipGuard.requireOwnsAccount(request.accountId());   // 只能入自己的帳戶（擋 BOLA）",
+        "    tradingAccountRepository.findById(request.accountId())",
+        "            .orElseThrow(() -> new IllegalArgumentException(\"account not found\"));",
+        "    Wallet wallet = walletService.getOrCreate(request.accountId(), request.asset().toUpperCase());",
+        "    wallet.deposit(request.amount());          // ① 改餘額（規則寫在 Wallet 實體裡）",
+        "    walletRepository.save(wallet);",
+        "",
+        "    // ② 雙式記帳：一借一貸、合計必為 0；系統金庫 accountId=0 代表外部資金來源",
+        "    ledgerService.post(List.of(",
+        "        new LedgerLineDraft(request.accountId(), wallet.getAsset(), amt, \"deposit credit\"),",
+        "        new LedgerLineDraft(SYSTEM_TREASURY_ACCOUNT_ID, wallet.getAsset(), amt.negate(), \"treasury debit\")",
+        "    ), ref, \"DEPOSIT ...\");",
+        "",
+        "    auditService.record(...);                  // ③ 稽核",
+        "    outboxService.enqueue(\"deposits\", ref, \"DEPOSIT ...\");   // ④ Outbox：事件與本交易一起提交",
+        "    return walletService.toResponse(wallet);   // ⑤ 回傳 balance／frozen／可用",
+        "}"
+      ],
+      "notes": [
+        "入金不是只改一個數字：餘額、雙式分錄、稽核、Outbox 事件一起在同一個交易裡完成，任何一步失敗全部回滾。",
+        "雙式記帳：入金 10,000 USDT 會寫兩列分錄（Alice +10,000、金庫 −10,000），合計 0；不平衡時 post 會丟 ledger not balanced。",
+        "Outbox 事件必須與業務同一個交易（OutboxService 的規定），才能保證「有入金就有事件、沒入金就沒有事件」。",
+        "入金後 Alice：balance 10,000／frozen 0／可用 10,000。"
+      ]
+    },
+    "domain.Wallet#deposit": {
+      "title": "入金規則寫在實體裡：只增加 balance",
+      "code": [
+        "public void deposit(BigDecimal amount) {",
+        "    requirePositive(amount);                  // null、0、負數一律拒絕（避免拿負數入金當扣款）",
+        "    this.balance = this.balance.add(amount);  // 只動 balance；frozen 不變",
+        "}",
+        "",
+        "public BigDecimal available() {",
+        "    return balance.subtract(frozenBalance);   // 可用餘額 = balance − frozen",
+        "}"
+      ],
+      "notes": [
+        "金額用 BigDecimal（資料庫 precision 24、scale 8），不用 double，避免浮點誤差。",
+        "入金只增加 balance，所以剛入金時「可用」等於全部餘額。",
+        "規則放在實體裡而不是散在 Service，任何入口呼叫都走同一套檢查。"
+      ]
+    },
+    "service.OrderService#place": {
+      "title": "下單流程編排：風控 → 凍結 → 存單 → 上鏈 → 撮合",
+      "code": [
+        "@Transactional   // 凍結、存單、上鏈、撮合同成同敗",
+        "public OrderResponse place(PlaceOrderRequest request) {",
+        "    ownershipGuard.requireOwnsAccount(request.accountId());     // 只能替自己的帳戶下單",
+        "    FreezeSpec freeze = riskService.validateAndFreezeSpec(      // 1) 風控：算出該凍什麼、凍多少",
+        "            request.accountId(), symbol, request.side(), request.price(), request.quantity());",
+        "    walletService.freeze(request.accountId(), freeze.asset(), freeze.amount());   // 2) 真正凍結",
+        "",
+        "    TradeOrder order = tradeOrderRepository.save(new TradeOrder(...));   // 3) 存委託單",
+        "    blockchainLedgerService.appendBlock(...);                            // 4) 上鏈留痕",
+        "    matchingEngine.match(order);                                         // 5) 嘗試撮合",
+        "    orderBookCache.evict(symbol);                                        // 6) 訂單簿快取失效",
+        "    auditService.record(request.accountId(), \"ORDER_PLACE\", ...);        // 7) 稽核",
+        "    return toResponse(order);",
+        "}"
+      ],
+      "notes": [
+        "順序是先風控、再凍結、再存單：任何一步失敗就丟例外並整筆回滾，不會出現「錢凍了但單沒下成功」。",
+        "撮合也在同一個交易裡：撮合丟例外時，剛才的凍結會一起回滾。",
+        "這一格只負責「編排順序」；風控規則在 RiskService，凍結規則在 Wallet。"
+      ]
+    },
+    "service.RiskService#validateAndFreezeSpec": {
+      "title": "風控：逐關檢查，並決定「凍什麼、凍多少」",
+      "code": [
+        "@Transactional(readOnly = true)   // 只判斷、不改資料",
+        "public FreezeSpec validateAndFreezeSpec(Long accountId, String symbol, OrderSide side,",
+        "                                        BigDecimal price, BigDecimal quantity) {",
+        "    // 依序把關：帳戶狀態 → 最小量 → 名目上限 → 餘額",
+        "    if (account.getStatus() != AccountStatus.ACTIVE) throw new IllegalArgumentException(\"account not active\");",
+        "    if (quantity.compareTo(minOrderQuantity) < 0)    throw new IllegalArgumentException(\"quantity below minimum\");",
+        "    BigDecimal notional = price.multiply(quantity).setScale(8, RoundingMode.HALF_UP);   // 名目金額 = 價 × 量",
+        "    if (notional.compareTo(maxOrderNotional) > 0)    throw new IllegalArgumentException(\"order notional exceeds risk limit\");",
+        "",
+        "    if (side == OrderSide.BUY) {            // 買單：凍 quote（USDT），金額 = 價 × 量",
+        "        if (quoteWallet.available().compareTo(notional) < 0) throw ...;",
+        "        return new FreezeSpec(quote, notional);",
+        "    }",
+        "    if (baseWallet.available().compareTo(quantity) < 0) throw ...;   // 賣單：凍 base（BTC），數量 = 量",
+        "    return new FreezeSpec(base, quantity);",
+        "}"
+      ],
+      "notes": [
+        "買賣方向決定凍什麼：買單凍 USDT（價 × 量），賣單凍 BTC（量）。Bob 掛賣單 0.5 BTC → FreezeSpec(BTC, 0.5)。",
+        "餘額判斷用「可用餘額」：Bob 有 1 BTC、可用 1 ≥ 0.5，通過。",
+        "這個方法本身 readOnly，只回傳要凍結的規格；真正改餘額的是下一格 WalletService#freeze。",
+        "最小量與名目上限來自設定（TradingProperties），不是寫死在程式裡。"
+      ]
+    },
+    "service.WalletService#freeze": {
+      "title": "凍結的 Service：取錢包 → 交給實體 → 存檔",
+      "code": [
+        "@Transactional",
+        "public void freeze(Long accountId, String asset, BigDecimal amount) {",
+        "    Wallet w = getOrCreate(accountId, asset);   // 取得錢包（沒有就建立）",
+        "    w.freeze(amount);                           // 規則交給實體：可用不足會丟例外",
+        "    walletRepository.save(w);                   // 寫回；交易提交時由 @Version 把關併發",
+        "}"
+      ],
+      "notes": [
+        "Service 很薄：取錢包 → 呼叫實體方法 → 存檔。凍結的規則不在這裡，在 Wallet#freeze。",
+        "交易提交時 JPA 會檢查 @Version：如果別的請求先改過同一個錢包，這次寫入會失敗，避免超賣。"
+      ]
+    },
+    "domain.Wallet#freeze": {
+      "title": "凍結的最後一道防線：可用不足就拒絕",
+      "code": [
+        "public void freeze(BigDecimal amount) {",
+        "    requirePositive(amount);",
+        "    if (available().compareTo(amount) < 0) {                // 用「可用」比，不是 balance",
+        "        throw new IllegalArgumentException(\"insufficient available balance for \" + asset);",
+        "    }",
+        "    this.frozenBalance = this.frozenBalance.add(amount);    // 只增加 frozen；balance 不變",
+        "}"
+      ],
+      "notes": [
+        "Bob：balance 1、frozen 0 → 凍 0.5 之後 balance 1、frozen 0.5、可用 0.5。",
+        "凍結後不能再拿去別處用：下一張掛單也是比「可用」，Bob 再掛 0.6 BTC 會因可用只剩 0.5 被拒絕。",
+        "這是最後一道防線：風控檢查和真正凍結之間可能被別的請求搶先，所以這裡再檢查一次，並搭配 @Version 樂觀鎖。"
+      ]
+    }
+  }
+}

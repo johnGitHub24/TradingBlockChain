@@ -83,7 +83,7 @@
 
   <section class="panel story-panel" id="story-panel" data-testid="story-panel">
     <h2>範例 ⇄ 程式 對照（用操作看懂程式）</h2>
-    <p class="hint">不用先讀程式：先看「你做了什麼、數字怎麼變」，右欄就是<strong>執行這一步的程式（類別#方法）</strong>；點類別名可開 Javadoc。上方每個 DONE 項目對應下面一組。</p>
+    <p class="hint">不用先讀程式：先看「你做了什麼、數字怎麼變」，右欄就是<strong>執行這一步的程式（類別#方法）</strong>；點類別名可開 Javadoc。<strong>按右欄的「▼ 重點程式」</strong>會往下展開該步驟的程式片段（附中文註解）與做法說明，不必翻完整專案。上方每個 DONE 項目對應下面一組。</p>
     <p class="story-cast"><strong>故事角色：</strong>Alice（帳戶 1，有 USDT）、Bob（帳戶 2，有 BTC）；交易對 <code>BTC-USDT</code>。<strong>可用餘額 = balance − frozen</strong>。</p>
 
     <details class="story" id="s1" open>
@@ -195,7 +195,7 @@
       </table>
     </details>
 
-    <p class="progress-foot">維護：改了方法名或流程，請同步更新本區與 <code>code-trace.json</code>；表中類別名會自動連到 Javadoc（<code>story-ref.js</code>）。</p>
+    <p class="progress-foot">維護：改了方法名或流程，請同步更新本區、<code>code-trace.json</code> 與 <code>story-code.json</code>（「重點程式」展開內容，<code>story-peek.js</code> 讀取；<code>StoryCodeMapTest</code> 會擋方法名對不上）；表中類別名會自動連到 Javadoc（<code>story-ref.js</code>）。</p>
   </section>
 
   <section class="panel" id="auth-panel">
@@ -272,5 +272,6 @@
 <script src="/app.js"></script>
 <script src="/chain-trace.js"></script>
 <script src="/story-ref.js"></script>
+<script src="/story-peek.js"></script>
 </body>
 </html>

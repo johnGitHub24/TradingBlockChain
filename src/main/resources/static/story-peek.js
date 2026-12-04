@@ -1,0 +1,132 @@
+/**
+ * 【職責】在「範例 ⇄ 程式 對照」每一列的右欄加上「▼ 重點程式」鈕，點擊後在該列下方展開
+ *         程式片段（含中文註解）與做法說明，讓讀者不必翻完整專案原始碼就能看懂這一步。
+ * 【技巧】說明資料只放在 /story-code.json（key = 該列 code[data-ref] 的值）；本檔不寫死任何內容，
+ *         新增說明只要加 JSON，不必改 HTML。展開列在第一次點擊才建立；所有文字一律用 textContent
+ *         （不用 innerHTML），JSON 內容即使含 &lt; 或引號也不會變成標籤。
+ * 【概念】story-ref.js 負責把類別名轉成 Javadoc 連結；本檔只負責「展開說明」，兩者都只讀 data-ref。
+ *         沒有對應說明的列（例如「同上」）不會出現按鈕。方法名以程式為準，改名要同步 JSON
+ *         （StoryCodeMapTest 會擋）。
+ */
+(function () {
+  'use strict';
+
+  var JSON_URL = '/story-code.json';
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text != null) { node.textContent = text; }
+    return node;
+  }
+
+  /** 一行程式：整行註解、行內 " // 註解" 以較淡的顏色顯示，其餘原樣。 */
+  function renderLine(line) {
+    var row = el('span', 'ln');
+    var trimmed = line.trim();
+    if (trimmed.indexOf('//') === 0 || trimmed.indexOf('/*') === 0 || trimmed.indexOf('*') === 0) {
+      row.className = 'ln cm';
+      row.textContent = line;
+      return row;
+    }
+    var k = line.indexOf(' // ');
+    if (k >= 0) {
+      row.appendChild(document.createTextNode(line.slice(0, k + 1)));
+      row.appendChild(el('span', 'cm', line.slice(k + 1)));
+    } else {
+      row.textContent = line;
+    }
+    return row;
+  }
+
+  function renderCode(lines) {
+    var pre = el('pre', 'peek-code');
+    var code = el('code');
+    lines.forEach(function (line) {
+      code.appendChild(renderLine(line));
+      code.appendChild(document.createTextNode('\n'));
+    });
+    pre.appendChild(code);
+    return pre;
+  }
+
+  /** 一個 ref 的展開內容：標題（Class#method）＋一句話＋程式片段＋做法重點。 */
+  function renderItem(ref, item) {
+    var box = el('section', 'peek-item');
+    var h = el('h4', 'peek-title');
+    h.appendChild(el('code', null, ref.slice(ref.lastIndexOf('.') + 1)));
+    h.appendChild(document.createTextNode(' ' + item.title));
+    box.appendChild(h);
+    box.appendChild(renderCode(item.code));
+    var ul = el('ul', 'peek-notes');
+    item.notes.forEach(function (n) { ul.appendChild(el('li', null, n)); });
+    box.appendChild(ul);
+    return box;
+  }
+
+  function buildPeekRow(tr, refs, snippets) {
+    var row = el('tr', 'peek-row');
+    row.hidden = true;
+    var td = el('td');
+    td.colSpan = tr.cells.length;
+    refs.forEach(function (ref) { td.appendChild(renderItem(ref, snippets[ref])); });
+    row.appendChild(td);
+    return row;
+  }
+
+  function setOpen(btn, row, open) {
+    row.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '▲ 收合' : '▼ 重點程式';
+  }
+
+  function attach(snippets) {
+    document.querySelectorAll('.story').forEach(function (story) {
+      var peeks = [];
+      story.querySelectorAll('.story-table tr').forEach(function (tr) {
+        var last = tr.cells[tr.cells.length - 1];
+        if (!last || tr.cells.length < 2) { return; }
+        var refs = [];
+        last.querySelectorAll('code[data-ref]').forEach(function (c) {
+          var ref = c.getAttribute('data-ref');
+          if (snippets[ref] && refs.indexOf(ref) < 0) { refs.push(ref); }
+        });
+        if (refs.length === 0) { return; }
+
+        var btn = el('button', 'peek-btn', '▼ 重點程式');
+        btn.type = 'button';
+        btn.setAttribute('aria-expanded', 'false');
+        var row = null;
+        btn.addEventListener('click', function () {
+          if (!row) {
+            row = buildPeekRow(tr, refs, snippets);
+            tr.parentNode.insertBefore(row, tr.nextSibling);
+          }
+          setOpen(btn, row, row.hidden);
+        });
+        last.insertBefore(btn, last.firstChild);
+        peeks.push(btn);
+      });
+
+      if (peeks.length === 0) { return; }
+      var bar = el('div', 'peek-bar');
+      var openAll = el('button', 'peek-btn', '展開全部重點');
+      var closeAll = el('button', 'peek-btn', '收合全部重點');
+      openAll.type = closeAll.type = 'button';
+      openAll.addEventListener('click', function () {
+        peeks.forEach(function (b) { if (b.getAttribute('aria-expanded') !== 'true') { b.click(); } });
+      });
+      closeAll.addEventListener('click', function () {
+        peeks.forEach(function (b) { if (b.getAttribute('aria-expanded') === 'true') { b.click(); } });
+      });
+      bar.appendChild(openAll);
+      bar.appendChild(closeAll);
+      story.insertBefore(bar, story.querySelector('.story-table'));
+    });
+  }
+
+  fetch(JSON_URL, { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (data) { attach(data.snippets || {}); })
+    .catch(function (e) { console.warn('story-code.json 載入失敗，略過重點程式展開', e); });
+})();
