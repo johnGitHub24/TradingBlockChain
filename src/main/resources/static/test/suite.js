@@ -1,15 +1,46 @@
 (async () => {
   const logEl = document.getElementById('log');
   const log = (m) => { logEl.textContent += '\n' + m; };
+  const cases = [
+    {
+      id: 'CHAIN-001',
+      name: 'Hash Chain 完整性',
+      note: '功能測試：交易操作前後的 Hash Chain 是否持續有效，且開戶、入金、下單與取消會追加區塊。成功條件：每次 verify 均為 valid=true，需寫鏈的操作後 blockCount 會增加。'
+    },
+    {
+      id: 'ACCOUNT-001',
+      name: '建立交易帳戶',
+      note: '功能測試：開戶 API 是否能建立可登入的交易帳戶。成功條件：HTTP 2xx，並回傳 accountId。'
+    },
+    {
+      id: 'WALLET-001',
+      name: '錢包入金',
+      note: '功能測試：通過 Basic 認證與冪等鍵後，錢包是否能入金 1000 USDT。成功條件：HTTP 2xx，且可用餘額為 1000。'
+    },
+    {
+      id: 'ORDER-001',
+      name: '下單、掛簿與取消',
+      note: '功能測試：買單是否能凍結資金、以 OPEN 狀態掛入買方訂單簿，並由原帳戶成功取消。成功條件：bid 1000 存在、取消後狀態為 CANCELLED，且兩次操作都使區塊鏈成長。'
+    }
+  ];
+  const caseById = Object.fromEntries(cases.map((testCase) => [testCase.id, testCase]));
+  const startCase = (id) => {
+    const testCase = caseById[id];
+    log('');
+    log('CASE ' + testCase.id + ' ' + testCase.name);
+    log('NOTE：' + testCase.note);
+  };
   try {
     logEl.textContent = 'ready';
     const health = await fetch('/actuator/health').then(r => r.json());
     log('HEALTH ' + health.status);
     if (health.status !== 'UP') throw new Error('health not UP');
 
+    startCase('CHAIN-001');
     const verify = await fetch('/api/blockchain/verify').then(r => r.json());
     log('CHAIN valid=' + verify.valid + ' blocks=' + verify.blockCount);
 
+    startCase('ACCOUNT-001');
     const user = 'smoke_' + Date.now();
     const accRes = await fetch('/api/accounts', {
       method: 'POST',
@@ -20,6 +51,7 @@
     const acc = await accRes.json();
     log('ACCOUNT ' + acc.accountId);
 
+    startCase('WALLET-001');
     const auth = 'Basic ' + btoa(user + ':secret12');
     const depRes = await fetch('/api/wallets/deposit', {
       method: 'POST',
@@ -38,6 +70,7 @@
     if (!verify2.valid) throw new Error('chain invalid after deposit');
     log('CHAIN_AFTER_DEPOSIT ok blocks=' + verify2.blockCount);
 
+    startCase('ORDER-001');
     // ORDER-001：下一張買單 0.01 BTC @ 1000 USDT（名目 10 USDT，入金 1000 足夠；無對手盤，所以掛在訂單簿上）
     const orderHeaders = {
       'Content-Type': 'application/json',
