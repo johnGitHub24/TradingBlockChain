@@ -1,7 +1,7 @@
 package com.trading.blockchain.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.trading.blockchain.domain.IdempotencyKey;
 import com.trading.blockchain.repository.IdempotencyKeyRepository;
 import org.springframework.stereotype.Service;
@@ -45,7 +45,7 @@ public class IdempotencyService {
         try {
             String json = objectMapper.writeValueAsString(body);
             repository.save(new IdempotencyKey(requestKey, status, json));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("cannot serialize idempotent response", e);
         }
     }
@@ -56,7 +56,7 @@ public class IdempotencyService {
     public <T> T readBody(IdempotencyKey key, Class<T> type) {
         try {
             return objectMapper.readValue(key.getResponseBody(), type);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("cannot deserialize idempotent response", e);
         }
     }

@@ -2,9 +2,9 @@ package com.trading.blockchain;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
-import org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration;
-import org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisReactiveAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisRepositoriesAutoConfiguration;
 
 /**
  * 【職責】TradingBlockChain 啟動入口：撮合引擎 × Hash Chain 帳本 × 風控 Demo。
@@ -12,9 +12,9 @@ import org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoCo
  * <p>【邊界】請用 Gradle {@code bootRun}，勿對本類綠箭頭直跑（見 scripts/intellij-run.properties）。
  */
 @SpringBootApplication(exclude = {
-        RedisAutoConfiguration.class,
-        RedisRepositoriesAutoConfiguration.class,
-        RedisReactiveAutoConfiguration.class
+        DataRedisAutoConfiguration.class,
+        DataRedisRepositoriesAutoConfiguration.class,
+        DataRedisReactiveAutoConfiguration.class
 })
 public class TradingBlockChainApplication {
 

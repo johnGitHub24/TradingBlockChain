@@ -1,7 +1,7 @@
 package com.trading.blockchain.staticmap;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -31,7 +31,7 @@ class CodeTraceMapTest {
         Set<String> usedMethods = new HashSet<>();
         Set<String> usedEntries = new HashSet<>();
 
-        Iterator<String> keys = traces.fieldNames();
+        Iterator<String> keys = traces.propertyNames().iterator();
         while (keys.hasNext()) {
             JsonNode t = traces.get(keys.next());
             JsonNode entry = t.get("entry");
@@ -48,9 +48,9 @@ class CodeTraceMapTest {
             }
         }
 
-        methods.fieldNames().forEachRemaining(m ->
+        methods.propertyNames().iterator().forEachRemaining(m ->
                 assertThat(usedMethods).as("orphan method zh %s", m).contains(m));
-        entries.fieldNames().forEachRemaining(e ->
+        entries.propertyNames().iterator().forEachRemaining(e ->
                 assertThat(usedEntries).as("orphan entry zh %s", e).contains(e));
     }
 

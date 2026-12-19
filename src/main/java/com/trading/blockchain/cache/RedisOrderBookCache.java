@@ -1,7 +1,7 @@
 package com.trading.blockchain.cache;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.trading.blockchain.dto.OrderBookResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -34,7 +34,7 @@ public class RedisOrderBookCache implements OrderBookCache {
         }
         try {
             return Optional.of(objectMapper.readValue(json, OrderBookResponse.class));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return Optional.empty();
         }
     }
@@ -43,7 +43,7 @@ public class RedisOrderBookCache implements OrderBookCache {
     public void put(String symbol, OrderBookResponse book) {
         try {
             redis.opsForValue().set(KEY_PREFIX + symbol, objectMapper.writeValueAsString(book), Duration.ofSeconds(5));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("cannot cache order book", e);
         }
     }

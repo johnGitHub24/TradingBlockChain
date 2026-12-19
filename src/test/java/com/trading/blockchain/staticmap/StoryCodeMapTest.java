@@ -1,7 +1,7 @@
 package com.trading.blockchain.staticmap;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -50,7 +50,7 @@ class StoryCodeMapTest {
         assertThat(snippets).as("snippets object").isNotNull();
         assertThat(snippets.size()).as("at least one snippet").isGreaterThan(0);
 
-        Iterator<String> keys = snippets.fieldNames();
+        Iterator<String> keys = snippets.propertyNames().iterator();
         while (keys.hasNext()) {
             String ref = keys.next();
             JsonNode s = snippets.get(ref);
