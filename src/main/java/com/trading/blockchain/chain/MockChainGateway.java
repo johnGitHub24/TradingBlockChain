@@ -26,8 +26,13 @@ public class MockChainGateway implements ChainGateway {
         this.properties = properties;
     }
 
+    /**
+     * 轉帳。
+     * <p>【技巧】{@code synchronized}：「讀餘額 → 檢查 → 扣款」必須是原子動作（真鏈上由區塊內交易序列保證）；
+     * 只靠 ConcurrentHashMap 的單次 get／put 擋不住兩條執行緒同時讀到同一個餘額而超扣。
+     */
     @Override
-    public ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {
+    public synchronized ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {
         requireAddress(fromAddress);
         requireAddress(toAddress);
         requirePositive(amount);
@@ -43,7 +48,7 @@ public class MockChainGateway implements ChainGateway {
     }
 
     @Override
-    public ChainTransferReceipt deposit(String address, BigDecimal amount) {
+    public synchronized ChainTransferReceipt deposit(String address, BigDecimal amount) {
         requireAddress(address);
         requirePositive(amount);
         String addr = normalize(address);

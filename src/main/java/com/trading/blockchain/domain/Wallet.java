@@ -16,7 +16,8 @@ import java.math.BigDecimal;
 
 /**
  * 【職責】資產錢包：可用餘額＋凍結餘額。
- * <p>【技巧】樂觀鎖 {@code @Version} 擋併發超賣／超扣；禁止直接改歷史 ledger。
+ * <p>【技巧】改餘額的交易先取鏈寫入鎖（{@code BlockchainLedgerService#lockChain}）再讀錢包，併發請求依序看到最新餘額；
+ * 樂觀鎖 {@code @Version} 是第二道防線，擋任何繞過鏈鎖的超賣／超扣；禁止直接改歷史 ledger。
  * <p>【概念】買單凍結 quote（USDT）；賣單凍結 base（BTC）；成交後解凍並轉帳。
  */
 @Entity

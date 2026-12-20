@@ -31,6 +31,7 @@ public class DepositService {
     private final AuditService auditService;
     private final AccountOwnershipGuard ownershipGuard;
     private final OutboxService outboxService;
+    private final BlockchainLedgerService blockchainLedgerService;
 
     public DepositService(TradingAccountRepository tradingAccountRepository,
                           WalletRepository walletRepository,
@@ -38,7 +39,9 @@ public class DepositService {
                           DoubleEntryLedgerService ledgerService,
                           AuditService auditService,
                           AccountOwnershipGuard ownershipGuard,
-                          OutboxService outboxService) {
+                          OutboxService outboxService,
+                          BlockchainLedgerService blockchainLedgerService) {
+        this.blockchainLedgerService = blockchainLedgerService;
         this.tradingAccountRepository = tradingAccountRepository;
         this.walletRepository = walletRepository;
         this.walletService = walletService;
@@ -50,10 +53,12 @@ public class DepositService {
 
     /**
      * 入金。
+     * <p>【技巧】先取鏈寫入鎖再讀錢包（鎖順序：鏈鎖 → 錢包），與下單併發時讀到的是最新 balance，不會樂觀鎖衝突。
      */
     @Transactional
     public WalletResponse deposit(DepositRequest request) {
         ownershipGuard.requireOwnsAccount(request.accountId());
+        blockchainLedgerService.lockChain();
         tradingAccountRepository.findById(request.accountId())
                 .orElseThrow(() -> new IllegalArgumentException("account not found"));
         Wallet wallet = walletService.getOrCreate(request.accountId(), request.asset().toUpperCase());

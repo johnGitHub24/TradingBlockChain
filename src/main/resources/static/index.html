@@ -133,7 +133,7 @@
         <tr><td>1</td><td>Alice 買 0.00001 BTC → <code>400 quantity below minimum</code>（下限 0.0001）</td><td><code data-ref="service.RiskService#validateAndFreezeSpec"></code></td></tr>
         <tr><td>2</td><td>買 100 BTC @ 50,000 = 5,000,000 &gt; 上限 1,000,000 → <code>400 order notional exceeds risk limit</code></td><td>同上</td></tr>
         <tr><td>3</td><td>USDT 可用不足 → <code>400 insufficient USDT balance</code>；被拒的單<strong>不凍結、不落單</strong></td><td>同上；錯誤轉 400：<code data-ref="common.GlobalExceptionHandler#handleIllegal"></code></td></tr>
-        <tr><td>4</td><td>Alice 帶 <code>Idempotency-Key: k1</code> 下單；網路卡住又重送同一個 key → <strong>直接回放第一次回應</strong>，只凍結一次、只有一張單</td><td><code data-ref="controller.OrderController#place"></code> → <code data-ref="service.IdempotencyService#find"></code>／<code data-ref="service.IdempotencyService#save"></code></td></tr>
+        <tr><td>4</td><td>Alice 帶 <code>Idempotency-Key: k1</code> 下單；網路卡住又重送同一個 key → <strong>直接回放第一次回應</strong>，只凍結一次、只有一張單（同 key 併發送也一樣）</td><td><code data-ref="controller.OrderController#place"></code> → <code data-ref="service.IdempotencyService#find"></code>／<code data-ref="service.IdempotencyService#execute"></code></td></tr>
         <tr><td>5</td><td><code>audit_logs</code> 留下：<code>ACCOUNT_CREATE</code>、<code>DEPOSIT</code>、<code>ORDER_PLACE</code>、<code>ORDER_CANCEL</code>、<code>CHAIN_DEPOSIT</code>、<code>CHAIN_TRANSFER</code> → 事後可查「誰在何時做了什麼」</td><td><code data-ref="service.AuditService#record"></code></td></tr>
       </table>
     </details>

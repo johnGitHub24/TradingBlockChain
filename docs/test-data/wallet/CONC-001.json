@@ -1,0 +1,13 @@
+{
+  "description": "同一使用者 10 條執行緒同時下買單；每筆名目 100x3=300 USDT，可用 1000 只夠 3 筆",
+  "quoteAsset": "USDT",
+  "seedQuote": 1000,
+  "symbol": "CONCA-USDT",
+  "side": "BUY",
+  "price": 100,
+  "quantity": 3,
+  "threads": 10,
+  "expectedSuccess": 3,
+  "expectedFrozen": 900,
+  "expectedAvailable": 100
+}

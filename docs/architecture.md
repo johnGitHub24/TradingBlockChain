@@ -43,9 +43,11 @@ Controller ──► OrderService / DepositService / AccountService / OnChainTra
 
 ## 一致性
 
-- 錢包／委託 `@Version` 樂觀鎖  
+- **鏈寫入鎖**（`chain_write_lock` 單列 `FOR UPDATE`）：所有會加區塊／動錢包的交易先取鎖，Hash Chain 不分叉、
+  同帳戶併發下單依序凍結（CONC-001～003）  
+- 錢包／委託 `@Version` 樂觀鎖（第二道防線）  
 - 下單→撮合→結算同一 `@Transactional`  
-- `Idempotency-Key` 回放先前回應  
+- `Idempotency-Key`：同交易先佔 key（唯一索引）再執行；同 key 併發只執行一次並回放（IDEM-001／002）  
 
 ## PHASE 5（已落地最小集）
 

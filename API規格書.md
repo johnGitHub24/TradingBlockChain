@@ -30,15 +30,23 @@ Headers：`Authorization`、`Idempotency-Key`（可選）
 { "accountId": 1, "asset": "USDT", "amount": 100000 }
 ```
 
+**Idempotency-Key 語意（入金／下單共用）：** 同一個 key 只執行一次；之後（**含同時併發送出**）一律回放第一次的狀態碼與本文。
+業務失敗（400／409）時 key 不會被佔用，可用同一個 key 修正後重送。
+
 ## GET /api/wallets/{id}
 
 → `{ walletId, accountId, asset, balance, frozenBalance, available }`
 
 ## POST /api/orders
 
+Headers：`Authorization`、`Idempotency-Key`（可選；語意同入金）
+
 ```json
 { "accountId": 1, "symbol": "BTC-USDT", "side": "BUY", "price": 50000, "quantity": 0.1 }
 ```
+
+→ `201`；可用餘額不足 → `400`。同一帳戶併發下單依序凍結，不會超額凍結（CONC-001）。
+唯一索引衝突（例如同名開戶併發）→ `409 conflict`。
 
 ## DELETE /api/orders/{id}
 

@@ -1,0 +1,15 @@
+{
+  "description": "1 筆簿上賣單 1 CONCB @100；10 位買方同時各買 0.3 @100：只能成交 1.0，不得超賣",
+  "symbol": "CONCB-USDT",
+  "baseAsset": "CONCB",
+  "quoteAsset": "USDT",
+  "price": 100,
+  "sellQuantity": 1,
+  "sellerSeedBase": 1,
+  "buyers": 10,
+  "buyQuantity": 0.3,
+  "buyerSeedQuote": 100,
+  "expectedFilledTotal": 1,
+  "expectedFullyFilledBuyers": 3,
+  "expectedPartiallyFilledBuyers": 1
+}

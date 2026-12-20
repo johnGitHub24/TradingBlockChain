@@ -5,6 +5,7 @@ import com.trading.blockchain.dto.PlaceOrderRequest;
 import com.trading.blockchain.service.IdempotencyService;
 import com.trading.blockchain.service.OrderService;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Optional;
 
 /**
  * 【職責】委託 API：下單／取消。
@@ -32,19 +35,30 @@ public class OrderController {
 
     /**
      * POST /api/orders — 建立委託。
+     * <p>【技巧】已存在的 key 直接回放；否則交給 {@link IdempotencyService#execute} 在同一交易內先佔 key 再下單。
+     * 同 key 併發時後到者撞唯一索引（{@link DataIntegrityViolationException}），改回放先到者已 commit 的回應。
      */
     @PostMapping
     public ResponseEntity<OrderResponse> place(
             @Valid @RequestBody PlaceOrderRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        var existing = idempotencyService.find(idempotencyKey);
+        var existing = replay(idempotencyKey);
         if (existing.isPresent()) {
-            OrderResponse body = idempotencyService.readBody(existing.get(), OrderResponse.class);
-            return ResponseEntity.status(existing.get().getResponseStatus()).body(body);
+            return existing.get();
         }
-        OrderResponse body = orderService.place(request);
-        idempotencyService.save(idempotencyKey, HttpStatus.CREATED.value(), body);
-        return ResponseEntity.status(HttpStatus.CREATED).body(body);
+        try {
+            OrderResponse body = idempotencyService.execute(
+                    idempotencyKey, HttpStatus.CREATED.value(), () -> orderService.place(request));
+            return ResponseEntity.status(HttpStatus.CREATED).body(body);
+        } catch (DataIntegrityViolationException duplicateKey) {
+            return replay(idempotencyKey).orElseThrow(() -> duplicateKey);
+        }
+    }
+
+    private Optional<ResponseEntity<OrderResponse>> replay(String idempotencyKey) {
+        return idempotencyService.find(idempotencyKey)
+                .map(k -> ResponseEntity.status(k.getResponseStatus())
+                        .body(idempotencyService.readBody(k, OrderResponse.class)));
     }
 
     /**

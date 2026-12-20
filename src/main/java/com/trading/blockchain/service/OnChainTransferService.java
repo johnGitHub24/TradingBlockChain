@@ -36,6 +36,7 @@ public class OnChainTransferService {
     private final AccountOwnershipGuard ownershipGuard;
     private final DoubleEntryLedgerService ledgerService;
     private final AuditService auditService;
+    private final BlockchainLedgerService blockchainLedgerService;
 
     public OnChainTransferService(OnChainTransferRepository transferRepository,
                                   TradingAccountRepository tradingAccountRepository,
@@ -44,7 +45,9 @@ public class OnChainTransferService {
                                   TradingProperties tradingProperties,
                                   AccountOwnershipGuard ownershipGuard,
                                   DoubleEntryLedgerService ledgerService,
-                                  AuditService auditService) {
+                                  AuditService auditService,
+                                  BlockchainLedgerService blockchainLedgerService) {
+        this.blockchainLedgerService = blockchainLedgerService;
         this.transferRepository = transferRepository;
         this.tradingAccountRepository = tradingAccountRepository;
         this.chainGateway = chainGateway;
@@ -61,6 +64,7 @@ public class OnChainTransferService {
     @Transactional
     public TransferResponse chainDeposit(ChainDepositRequest request) {
         ownershipGuard.requireOwnsAccount(request.accountId());
+        blockchainLedgerService.lockChain();
         tradingAccountRepository.findById(request.accountId())
                 .orElseThrow(() -> new IllegalArgumentException("account not found"));
         String address = DemoAddressBook.addressOf(request.accountId());
@@ -83,10 +87,13 @@ public class OnChainTransferService {
 
     /**
      * 發起鏈上轉帳。
+     * <p>【技巧】先取鏈寫入鎖：同一付款方 N 筆併發轉帳依序經過「合約扣款 → 過帳 → 上鏈」，
+     * 合約餘額與帳本不會因為某筆過帳撞索引回滾而分岔（修前：合約已扣款、DB 卻回滾）。
      */
     @Transactional
     public TransferResponse transfer(TransferRequest request) {
         ownershipGuard.requireOwnsAccount(request.fromAccountId());
+        blockchainLedgerService.lockChain();
         if (request.fromAccountId().equals(request.toAccountId())) {
             throw new IllegalArgumentException("from and to must differ");
         }

@@ -1,0 +1,9 @@
+{
+  "description": "同一付款方 10 條執行緒同時鏈上轉帳 30；鏈上餘額 100 只夠 3 筆",
+  "seedChain": 100,
+  "amount": 30,
+  "threads": 10,
+  "expectedSuccess": 3,
+  "expectedSenderChainBalance": 10,
+  "expectedReceiverChainBalance": 90
+}

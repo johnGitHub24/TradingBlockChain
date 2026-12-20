@@ -1,0 +1,8 @@
+{
+  "description": "同一個 Idempotency-Key 由 8 條執行緒同時 POST /api/wallets/deposit：只入金一次、只過帳一次",
+  "asset": "USDT",
+  "amount": 500,
+  "threads": 8,
+  "expectedBalance": 500,
+  "expectedDepositLedgerLines": 1
+}

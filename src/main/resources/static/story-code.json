@@ -73,24 +73,28 @@
         "  A([\"POST /api/wallets/deposit<br/>可帶 Idempotency-Key\"]) --> B[\"idempotencyService.find(key)\"]",
         "  B --> C{\"這個 key 處理過?\"}",
         "  C -->|\"是\"| D([\"回放上次的狀態碼與回應<br/>不再入金\"]):::ok",
-        "  C -->|\"否\"| E[\"depositService.deposit(request)\"]",
-        "  E -->|\"丟例外\"| X([\"不記錄 key，回錯誤\"]):::err",
-        "  E --> F[\"idempotencyService.save(key, 200, body)\"]",
-        "  F --> G([\"200 OK + WalletResponse\"]):::ok"
+        "  C -->|\"否\"| E[\"idempotencyService.execute(key, 200,<br/>() -> depositService.deposit(request))<br/>同交易：先佔 key → 入金 → 回填回應\"]",
+        "  E -->|\"丟例外\"| X([\"佔位一起回滾，回錯誤\"]):::err",
+        "  E -->|\"同 key 併發：撞唯一索引\"| R[\"replay(key)<br/>回放先到者的回應\"]",
+        "  E --> G([\"200 OK + WalletResponse\"]):::ok",
+        "  R --> G"
       ],
       "code": [
         "@PostMapping(\"/deposit\")",
         "public ResponseEntity<WalletResponse> deposit(",
         "        @Valid @RequestBody DepositRequest request,",
         "        @RequestHeader(value = \"Idempotency-Key\", required = false) String idempotencyKey) {",
-        "    var existing = idempotencyService.find(idempotencyKey);",
-        "    if (existing.isPresent()) {            // 這個 key 來過 → 直接回放上次的結果，不再入金",
-        "        return ResponseEntity.status(existing.get().getResponseStatus())",
-        "                .body(idempotencyService.readBody(existing.get(), WalletResponse.class));",
+        "    var existing = replay(idempotencyKey);   // 這個 key 來過 → 直接回放上次的結果，不再入金",
+        "    if (existing.isPresent()) {",
+        "        return existing.get();",
         "    }",
-        "    WalletResponse body = depositService.deposit(request);                // 第一次才真的入金",
-        "    idempotencyService.save(idempotencyKey, HttpStatus.OK.value(), body); // 成功之後才記錄結果",
-        "    return ResponseEntity.ok(body);",
+        "    try {",
+        "        WalletResponse body = idempotencyService.execute(            // 同一交易：先佔 key，再入金",
+        "                idempotencyKey, HttpStatus.OK.value(), () -> depositService.deposit(request));",
+        "        return ResponseEntity.ok(body);",
+        "    } catch (DataIntegrityViolationException duplicateKey) {         // 同 key 併發，後到者撞唯一索引",
+        "        return replay(idempotencyKey).orElseThrow(() -> duplicateKey);",
+        "    }",
         "}"
       ],
       "cases": [
@@ -173,7 +177,7 @@
               "入金 −100",
               "k3",
               "400 validation failed（amount 必須 ≥ 0.00000001，進入入金流程前就被擋下）",
-              "否：save 沒有被執行"
+              "否：execute 沒有被執行，不會留下佔位"
             ],
             [
               "②",
@@ -183,10 +187,10 @@
               "是"
             ]
           ],
-          "note": "因為只在入金成功之後才存 key，被拒絕的請求不會「卡住」這個 key，修正後可以用同一個 key 再送。"
+          "note": "佔 key 與入金在同一個交易：入金失敗時佔位一起回滾，被拒絕的請求不會「卡住」這個 key，修正後可以用同一個 key 再送。"
         },
         {
-          "title": "目前的限制（依程式行為推演；並發與跨使用者兩項尚未用測試重現）",
+          "title": "限制與併發（同 key 併發已由 IDEM-002 測試驗證；其餘兩項依程式行為推演）",
           "headers": [
             "情境",
             "目前行為",
@@ -199,9 +203,9 @@
               "程式只用 key 比對，不比對請求內容；客戶端誤用同一個 key 時，第二筆會被靜默吞掉"
             ],
             [
-              "兩個請求幾乎同時送出、key 相同",
-              "可能入金兩次",
-              "「查 key → 入金 → 存 key」是三個獨立交易；兩個請求若都在對方存 key 之前查詢，會各自入金，後存的那一個才因 request_key 唯一約束而失敗（目前沒有專門處理，預期回 500）。上面「依序重送」的案例不受影響"
+              "8 個請求同時送出、key 相同（IDEM-002）",
+              "只入金一次，8 個回應都是同一筆結果",
+              "execute 在同一交易內先 INSERT key：後到者在 request_key 唯一索引上排隊，前者 commit 後撞索引、整筆回滾，Controller 改回放前者的回應。修前是「查 key → 入金 → 存 key」三個獨立交易，併發會各入一次並回 500"
             ],
             [
               "另一位使用者拿到相同的 key（例如 Bob 也送 k1）",
@@ -210,13 +214,12 @@
             ]
           ],
           "danger": [
-            1,
             2
           ]
         }
       ],
       "notes": [
-        "冪等：網路重送、手滑連點時，同一個 key 只會入金一次，第二次拿到和第一次一樣的回應。",
+        "冪等：網路重送、手滑連點、甚至同時送出時，同一個 key 只會入金一次，其餘拿到和第一次一樣的回應。",
         "Idempotency-Key 這個 header 是選填（required = false）。",
         "金額由 DepositRequest 的 @DecimalMin 擋掉 0 與負數；真正的業務在 DepositService。"
       ]
@@ -1745,7 +1748,10 @@
       "title": "新增區塊：接在鏈尾，hash 包含前一塊",
       "flow": [
         "flowchart TD",
-        "  A([\"appendBlock(transactionData)\"]) --> B[(\"查目前鏈尾 tip\")]:::db",
+        "  A([\"appendBlock(transactionData)\"]) --> L[(\"lockChain()<br/>chain_write_lock FOR UPDATE\")]:::db",
+        "  L -->|\"別的交易持有中\"| W([\"排隊等對方 commit\"])",
+        "  W --> L",
+        "  L --> B[(\"查目前鏈尾 tip（最新已提交）\")]:::db",
         "  B --> C{\"已有區塊?\"}",
         "  C -->|\"是\"| D[\"index = tip.index + 1<br/>previousHash = tip.currentHash\"]",
         "  C -->|\"否\"| E[\"index = 1<br/>previousHash = GENESIS_HASH\"]",
@@ -1758,6 +1764,7 @@
       "code": [
         "@Transactional",
         "public Block appendBlock(String transactionData) {",
+        "    lockChain();                                                                   // 鏈寫入鎖：持有到交易結束",
         "    var tip = blockRepository.findTopByOrderByBlockIndexDesc();                    // 目前的鏈尾",
         "    long nextIndex = tip.map(b -> b.getBlockIndex() + 1).orElse(1L);               // 沒有區塊就從 1 開始",
         "    String previousHash = tip.map(Block::getCurrentHash).orElse(Block.GENESIS_HASH);   // 接在前一塊的 hash 後面",
@@ -1769,6 +1776,7 @@
       "notes": [
         "每個區塊記著「前一塊的 hash」串成一條鏈：改掉中間任何一塊，後面所有區塊的 previousHash 都對不上。",
         "第一塊接在固定的起始值 GENESIS_HASH 後面。",
+        "先鎖再讀鏈尾：修前兩個併發交易會讀到同一個鏈尾、算出同一個 index，撞 block_index 唯一索引回 500（CONC-001～003 抓到）。鎖的是固定一列 chain_write_lock，而不是鏈尾那一列——鎖舊鏈尾擋不住「讀到同一個舊鏈尾」。",
         "這是教學用 Hash Chain：只有一個系統寫入，沒有挖礦、沒有多節點共識。"
       ]
     },
@@ -1918,30 +1926,35 @@
         "  A([\"POST /api/orders<br/>可帶 Idempotency-Key\"]) --> B[\"idempotencyService.find(key)\"]",
         "  B --> C{\"這個 key 處理過?\"}",
         "  C -->|\"是\"| D([\"回放第一次的狀態碼與回應<br/>不再下單\"]):::ok",
-        "  C -->|\"否\"| E[\"orderService.place(request)\"]",
-        "  E -->|\"丟例外\"| X([\"不記錄 key，回錯誤\"]):::err",
-        "  E --> F[\"idempotencyService.save(key, 201, body)\"]",
-        "  F --> G([\"201 Created + OrderResponse\"]):::ok"
+        "  C -->|\"否\"| E[\"idempotencyService.execute(key, 201,<br/>() -> orderService.place(request))<br/>同交易：先佔 key → 下單 → 回填回應\"]",
+        "  E -->|\"丟例外\"| X([\"佔位一起回滾，回錯誤\"]):::err",
+        "  E -->|\"同 key 併發：撞唯一索引\"| R[\"replay(key)<br/>回放先到者的回應\"]",
+        "  E --> G([\"201 Created + OrderResponse\"]):::ok",
+        "  R --> G"
       ],
       "code": [
         "@PostMapping",
         "public ResponseEntity<OrderResponse> place(",
         "        @Valid @RequestBody PlaceOrderRequest request,",
         "        @RequestHeader(value = \"Idempotency-Key\", required = false) String idempotencyKey) {",
-        "    var existing = idempotencyService.find(idempotencyKey);",
-        "    if (existing.isPresent()) {   // 同一個 key 重送 → 回放第一次的回應",
-        "        OrderResponse body = idempotencyService.readBody(existing.get(), OrderResponse.class);",
-        "        return ResponseEntity.status(existing.get().getResponseStatus()).body(body);",
+        "    var existing = replay(idempotencyKey);   // 同一個 key 重送 → 回放第一次的回應",
+        "    if (existing.isPresent()) {",
+        "        return existing.get();",
         "    }",
-        "    OrderResponse body = orderService.place(request);                            // 第一次才真的下單",
-        "    idempotencyService.save(idempotencyKey, HttpStatus.CREATED.value(), body);   // 成功之後才記錄（201）",
-        "    return ResponseEntity.status(HttpStatus.CREATED).body(body);",
+        "    try {",
+        "        OrderResponse body = idempotencyService.execute(              // 同一交易：先佔 key，再下單",
+        "                idempotencyKey, HttpStatus.CREATED.value(), () -> orderService.place(request));",
+        "        return ResponseEntity.status(HttpStatus.CREATED).body(body);",
+        "    } catch (DataIntegrityViolationException duplicateKey) {          // 同 key 併發，後到者撞唯一索引",
+        "        return replay(idempotencyKey).orElseThrow(() -> duplicateKey);",
+        "    }",
         "}"
       ],
       "notes": [
         "k1 第一次：下單成功（凍結一次、一張單），並把回應存起來。",
         "k1 重送：直接回放存好的回應，不會再凍結、也不會多一張單。",
-        "只在成功之後才儲存 key：失敗的請求（例如風控拒絕）不會佔用 key，修正後可以用同一個 key 再試。",
+        "k1 由 8 條執行緒同時送（IDEM-001）：只有一張單、只凍結一次，8 個回應都是同一個 orderId。",
+        "佔 key 與下單在同一個交易：失敗的請求（例如風控拒絕）連佔位一起回滾，不會佔用 key，修正後可以用同一個 key 再試。",
         "沒帶 Idempotency-Key 就不做重複判斷；要防重送，客戶端必須帶 key。"
       ]
     },
@@ -1968,32 +1981,72 @@
         "key 存在資料庫（IdempotencyKey 資料表），不是 JVM 記憶體裡的快取。"
       ]
     },
-    "service.IdempotencyService#save": {
-      "title": "記住這次的回應（狀態碼＋JSON），之後原樣回放",
+    "service.IdempotencyService#execute": {
+      "title": "同一交易：先佔 key → 執行 → 回填回應（狀態碼＋JSON），之後原樣回放",
       "flow": [
         "flowchart TD",
-        "  A([\"save(requestKey, status, body)\"]) --> B{\"key 為 null 或空白?\"}",
-        "  B -->|\"是\"| C([\"不存，直接返回\"])",
-        "  B -->|\"否\"| D[\"body 轉成 JSON 字串\"]",
-        "  D -->|\"序列化失敗\"| X([\"IllegalStateException\"]):::err",
-        "  D --> E[(\"save IdempotencyKey<br/>key + HTTP 狀態碼 + JSON\")]:::db",
-        "  E --> F([\"完成：之後同 key 原樣回放<br/>readBody 把 JSON 還原成物件\"]):::ok"
+        "  A([\"execute(requestKey, status, action)\"]) --> B{\"key 為 null 或空白?\"}",
+        "  B -->|\"是\"| C([\"不做冪等，直接 action.get()\"])",
+        "  B -->|\"否\"| D[(\"saveAndFlush IdempotencyKey<br/>key + 狀態碼 + 空回應（佔位）\")]:::db",
+        "  D -->|\"同 key 已被別的交易佔住\"| W([\"在唯一索引上排隊；對方 commit 後<br/>DataIntegrityViolationException → 整筆回滾\"]):::err",
+        "  D --> E[\"action.get()<br/>下單／入金（加入同一交易）\"]",
+        "  E -->|\"丟例外\"| X([\"佔位一起回滾，key 可重用\"]):::err",
+        "  E --> F[\"回應轉 JSON，回填佔位列\"]",
+        "  F --> G([\"commit：業務資料與 key 一起生效\"]):::ok"
       ],
       "code": [
         "@Transactional",
-        "public void save(String requestKey, int status, Object body) {",
-        "    if (requestKey == null || requestKey.isBlank()) return;   // 沒 key 就不存",
-        "    String json = objectMapper.writeValueAsString(body);      // 回應轉成 JSON 字串（失敗會丟 IllegalStateException）",
-        "    repository.save(new IdempotencyKey(requestKey, status, json));   // 連 HTTP 狀態碼一起存",
+        "public <T> T execute(String requestKey, int status, Supplier<T> action) {",
+        "    if (requestKey == null || requestKey.isBlank()) {",
+        "        return action.get();                                    // 沒 key → 不做冪等",
+        "    }",
+        "    IdempotencyKey claim = repository.saveAndFlush(",
+        "            new IdempotencyKey(requestKey, status, \"\"));         // 1) 先佔 key：同 key 併發在這裡被唯一索引擋住",
+        "    T body = action.get();                                      // 2) 執行業務；失敗則整筆（含佔位）回滾",
+        "    claim.setResponseBody(toJson(body));                        // 3) 回填回應，與業務資料一起 commit",
+        "    return body;",
         "}",
         "",
         "public <T> T readBody(IdempotencyKey key, Class<T> type) {",
         "    return objectMapper.readValue(key.getResponseBody(), type);      // 回放時還原成物件",
         "}"
       ],
+      "cases": [
+        {
+          "title": "同一個 key 由 8 條執行緒同時下單（IDEM-001，Alice 可用 1,000 USDT，買 1 @100）",
+          "headers": [
+            "執行緒",
+            "saveAndFlush(k1)",
+            "結果",
+            "回應",
+            "凍結"
+          ],
+          "rows": [
+            [
+              "T1（先到）",
+              "成功佔位",
+              "下單、回填回應、commit",
+              "201 orderId=42",
+              "100"
+            ],
+            [
+              "T2～T8",
+              "等 T1 commit 後撞唯一索引",
+              "整筆回滾，Controller 回放 T1 的回應",
+              "201 orderId=42（與 T1 相同）",
+              "不再凍結"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "note": "修前是「查 key → 下單 → 存 key」三個獨立交易：8 條執行緒同時穿過「查 key」，各下一張單。"
+        }
+      ],
       "notes": [
-        "存的是「當時的回應」（狀態碼 + JSON 本文）；回放時原樣還給客戶端，所以兩次拿到的結果完全一樣。",
-        "save 與 readBody 是一對：一個序列化、一個反序列化（簡化後的示意；實際程式有處理 JSON 例外）。"
+        "存的是「當時的回應」（狀態碼 + JSON 本文）；回放時原樣還給客戶端，所以每次拿到的結果完全一樣。",
+        "關鍵是順序：佔 key 必須在業務動作之前、且在同一個交易內，唯一索引才能把併發的重複請求擋在門外（IdempotencyServiceTest 鎖定此順序）。",
+        "execute 與 readBody 是一對：一個序列化、一個反序列化（簡化後的示意；實際程式有處理 JSON 例外）。"
       ]
     },
     "service.AuditService#record": {

@@ -1,0 +1,12 @@
+{
+  "description": "同一個 Idempotency-Key 由 8 條執行緒同時 POST /api/orders：只能建 1 張單、只凍結一次",
+  "quoteAsset": "USDT",
+  "seedQuote": 1000,
+  "symbol": "IDEMA-USDT",
+  "side": "BUY",
+  "price": 100,
+  "quantity": 1,
+  "threads": 8,
+  "expectedFrozen": 100,
+  "expectedAvailable": 900
+}

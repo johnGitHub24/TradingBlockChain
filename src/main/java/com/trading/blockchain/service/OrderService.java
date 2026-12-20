@@ -56,10 +56,13 @@ public class OrderService {
 
     /**
      * 下單並嘗試撮合。
+     * <p>【技巧】擁有權檢查後立刻 {@link BlockchainLedgerService#lockChain()}：風控讀餘額、凍結、撮合結算都在鎖內，
+     * 同一帳戶 N 筆併發買單會一筆接一筆看到前一筆的凍結結果，不會超額凍結，也不會撞樂觀鎖 409。
      */
     @Transactional
     public OrderResponse place(PlaceOrderRequest request) {
         ownershipGuard.requireOwnsAccount(request.accountId());
+        blockchainLedgerService.lockChain();
         String symbol = request.symbol().toUpperCase();
         FreezeSpec freeze = riskService.validateAndFreezeSpec(
                 request.accountId(), symbol, request.side(), request.price(), request.quantity());
@@ -82,6 +85,7 @@ public class OrderService {
      */
     @Transactional
     public OrderResponse cancel(Long orderId) {
+        blockchainLedgerService.lockChain();
         TradeOrder order = tradeOrderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("order not found"));
         ownershipGuard.requireOwnsAccount(order.getAccountId());

@@ -1,5 +1,6 @@
 package com.trading.blockchain.common;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -46,6 +47,18 @@ public class GlobalExceptionHandler {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("conflict");
         pd.setDetail(ex.getMessage());
+        return pd;
+    }
+
+    /**
+     * 唯一索引衝突（如同名開戶併發）→ 409，而非 500 洩漏 SQL。
+     * <p>【概念】冪等鍵衝突已由 Controller 先攔下並回放；走到這裡的是其他真正的重複資料。
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleIntegrity(DataIntegrityViolationException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        pd.setTitle("conflict");
+        pd.setDetail("duplicate or conflicting data; retry or use a different value");
         return pd;
     }
 
