@@ -12,7 +12,7 @@
 <body>
   <p><a href="/">← 回首頁</a></p>
   <h1>UI Smoke Runner</h1>
-  <p>Case：ACCOUNT／DEPOSIT／CHAIN · ORDER-001 · 對齊 docs/testing.md</p>
+  <p>Case：ACCOUNT／DEPOSIT／CHAIN · ORDER-001 · 風險情境 CONC-001／002／003、IDEM-001／002、SEC-001／002 · 對齊 docs/testing.md</p>
   <pre id="log" data-testid="smoke-status" data-value="running">starting…</pre>
 
   <h2>輸出對照表（每一行在做什麼）</h2>
@@ -30,11 +30,26 @@
     <tr><td><code>CHAIN_AFTER_ORDER ok blocks=N (+1)</code></td><td><code>GET /api/blockchain/verify</code>（下單後）</td><td>鏈仍完整，且比下單前多 1 塊（ORDER 那一塊）；括號內是增加數量</td><td><code>FAIL chain did not grow after order</code>：下單沒有呼叫 <code>appendBlock</code>；<code>valid=false</code>：鏈被破壞</td></tr>
     <tr><td><code>ORDER_CANCEL orderId=N status=CANCELLED</code></td><td><code>DELETE /api/orders/{id}</code>，同一帳戶的 Basic 認證</td><td>取消成功，狀態為 CANCELLED，凍結的 10 USDT 解凍（<code>OrderService#cancel</code>）；同樣追加 1 塊（ORDER_CANCEL）</td><td>403：不是同一帳戶（BOLA 擋下）；409／400：狀態不允許取消，看 <code>TradeOrder#cancel</code></td></tr>
     <tr><td><code>CHAIN_AFTER_CANCEL ok blocks=N (+1)</code></td><td><code>GET /api/blockchain/verify</code>（取消後）</td><td>鏈仍完整，且再比取消前多 1 塊</td><td>同上：沒增加看 <code>cancel</code> 是否寫入鏈；<code>valid=false</code> 表示鏈被破壞</td></tr>
+    <tr><td><code>CONC-001 HTTP 201,400,… accepted=3</code><br/><code>CONC-001 frozen=900 available=100 balance=1000</code></td><td>專用帳戶入金 1000 USDT 後，<code>Promise.all</code> 同時 10 筆 <code>POST /api/orders</code>（隨機交易對 <code>CA…-USDT</code>，各 3 @100）；再 <code>GET /api/wallets/{id}</code>、<code>GET /api/ledger/{accountId}</code></td><td>只能凍結 3 筆（900），其餘「餘額不足」400；分錄加總＝balance</td><td>出現 500：鏈鎖 <code>BlockchainLedgerService#lockChain</code>；凍結超過 900：看 <code>RiskService</code> 餘額檢查是否在鏈鎖之後才讀錢包</td></tr>
+    <tr><td><code>CONC-002 buyer statuses {"FILLED":3,"PARTIALLY_FILLED":1,"OPEN":6}</code><br/><code>CONC-002 trades=4 filledTotal=1</code></td><td>賣方掛 1 張賣 1.0 @100（隨機 base 資產），10 位買方同時各買 0.3；<code>GET /api/trades/{symbol}</code></td><td>總成交＝1.0、不超賣；賣方 base 餘額與凍結歸零</td><td>成交總量 &gt; 1：撮合沒有序列化，看 <code>MatchingEngine#match</code> 與鏈鎖</td></tr>
+    <tr><td><code>CONC-003 HTTP 200,409,… confirmed=3</code><br/><code>CONC-003 ledger … sender=10 receiver=90</code></td><td>付款方 <code>POST /api/chain/deposit</code> 100 後，同時 10 筆 <code>POST /api/transfers</code> 各 30</td><td>只成功 3 筆，其餘合約拒絕 409；帳本＝鏈上餘額</td><td>500：<code>AuditService#record</code> 截斷或鏈鎖；透支：<code>MockChainGateway#transfer</code> 的 synchronized</td></tr>
+    <tr><td><code>IDEM-001 HTTP 201,201,…（8 筆）</code><br/><code>IDEM-001 orderId=N frozen=100 available=900</code></td><td>同一個隨機 <code>Idempotency-Key</code> 同時 8 筆 <code>POST /api/orders</code></td><td>8 個回應同一個 orderId，只凍結一次</td><td>多張單或 500：<code>IdempotencyService#execute</code>（同交易先佔 key）</td></tr>
+    <tr><td><code>IDEM-002 HTTP 200,200,…（8 筆）</code><br/><code>IDEM-002 balance=500 depositLines=1</code></td><td>同一個隨機 key 同時 8 筆 <code>POST /api/wallets/deposit</code> 500 USDT</td><td>只入金一次、只過帳一次</td><td>balance &gt; 500：同上；看 <code>WalletController#deposit</code> 的回放</td></tr>
+    <tr><td><code>…_CHAIN ok blocks=N</code></td><td>每個 CONC／IDEM 案例最後 <code>GET /api/blockchain/verify</code></td><td>併發追加區塊後鏈仍完整（沒有分叉）</td><td><code>valid=false</code>：<code>appendBlock</code> 沒先取鏈鎖</td></tr>
+    <tr><td><code>SEC-001 none=401 wrongPassword=401 forgedBearer=401</code></td><td>寫入 API 分別不帶憑證、Basic 錯密碼、偽造 Bearer</td><td>未認證一律 401</td><td>200／403：看 <code>SecurityConfig</code> 與 <code>JwtAuthenticationFilter</code></td></tr>
+    <tr><td><code>SEC-002 B→A cancel=403 wallet=403 ledger=403</code></td><td>B 取消 A 的單、讀 A 的錢包與帳本；之後 A 讀自己錢包、本人取消</td><td>BOLA 一律 403，A 的單仍在簿上，本人取消成功</td><td>200：<code>AccountOwnershipGuard#requireOwnsAccount</code> 沒被呼叫</td></tr>
     <tr><td><code>ALL_UI_SMOKE_OK</code></td><td>全部步驟通過</td><td>自動化驗證通過，<code>data-value</code> 會被設為 <code>completed</code></td><td>—</td></tr>
     <tr><td><code>FAIL …</code></td><td>任一步驟拋出例外</td><td>測試失敗，<code>data-value</code> 會被設為 <code>failed</code></td><td>錯誤訊息中的 HTTP 狀態碼或訊息對照上面各列</td></tr>
   </table>
 
-  <p class="note"><b>範圍：</b>本頁走一條完整劇情：開戶 → 入金 → 下單 → 查訂單簿 → 取消，每一步都檢查 Hash Chain 是否完整、區塊是否增加。<b>撮合成交</b>（兩方對價、部分成交、價格改善）與<b>鏈上轉帳</b>不在本頁，由單元與整合測試覆蓋（見 <code>docs/testing.md</code>）。</p>
+  <p class="note"><b>範圍：</b>本頁先走一條完整劇情：開戶 → 入金 → 下單 → 查訂單簿 → 取消，每一步都檢查 Hash Chain 是否完整、區塊是否增加；接著跑風險情境（併發 CONC、冪等 IDEM、安全 SEC），每案自建專用使用者與隨機交易對，不影響 BTC-USDT。<b>價格改善等撮合細節</b>由單元與整合測試覆蓋（見 <code>docs/testing.md</code>）。</p>
+
+  <h2 data-testid="risk-cases">風險情境測試（由 gradlew check 整合測試驗證）</h2>
+  <p>唯讀對照表，來源 <code>/test/risk-cases.json</code>（與 <code>docs/testing.md</code> §風險情境測試同步）。「Runner」欄＝上方 log 是否也用瀏覽器真打 API 驗證同一個 Case。</p>
+  <table>
+    <thead><tr><th>Case ID</th><th>類別</th><th>驗證內容</th><th>對應測試類別</th><th>Runner</th><th>這批抓到的真 bug</th></tr></thead>
+    <tbody id="risk-cases-body"></tbody>
+  </table>
 
   <style>
     table { border-collapse: collapse; width: 100%; margin: .6rem 0 1rem; font-size: .88rem; }

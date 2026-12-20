@@ -39,7 +39,7 @@
           "label": "L1 UI Smoke Runner",
           "url": "http://localhost:8099/test/runner.html",
           "probe": true,
-          "hint": "ORDER-001／CHAIN-001／ACCOUNT"
+          "hint": "ORDER-001／CHAIN-001／ACCOUNT＋CONC-001～003／IDEM-001～002／SEC-001～002"
         },
         {
           "label": "服務驗證總表",

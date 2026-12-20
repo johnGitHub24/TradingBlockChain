@@ -72,6 +72,17 @@
 | Release | `.\docs\run-release-gate.ps1`（bootRun UP；可 `-SkipCheck`） | `ALL_RELEASE_GATE_OK` |
 | Runner 對齊 | `.\docs\verify-runner-served.ps1` | `ALL_RUNNER_SERVED_OK` |
 
+**UI Smoke Runner（`/test/runner.html`）涵蓋：** 主劇情 ACCOUNT-001／WALLET-001／ORDER-001／CHAIN-001，接著風險情境：
+
+| Case | Runner | 說明 |
+|------|--------|------|
+| CONC-001 | 可執行 | 專用帳戶 1000 USDT、`Promise.all` 10 筆買單（隨機 `CA…-USDT`）→ 恰 3 筆 201、frozen 900／available 100、USDT 分錄＝balance、鏈 valid |
+| CONC-002 | 可執行 | 賣 1.0 @100（隨機 base）＋10 位買方同時各 0.3 → 回應 3 FILLED＋1 PARTIALLY_FILLED、`/api/trades` 成交總量 1.0、賣方 base 歸零（逐帳戶分錄守恆只在 Gradle） |
+| CONC-003 | 可執行 | 鏈上入金 100、同時 10 筆轉帳 30 → 恰 3 筆 200、其餘 409、帳本 sender 10／receiver 90（直讀 mock 合約餘額只在 Gradle） |
+| IDEM-001／002 | 可執行 | 同隨機 key 8 筆併發下單／入金 → 單一 orderId／walletId、只凍結／入金一次、無 5xx |
+| SEC-001／002 | 可執行 | 401×3；BOLA 403×3、本人仍可讀與取消（請求帶 `X-Requested-With` 避免瀏覽器跳 Basic 登入框） |
+| AUTH-001／002、TRANSFER-002 | 僅 Gradle | 列於 Runner 頁尾唯讀表（`static/test/risk-cases.json`，與本檔 §風險情境測試同步；Kafka N/A、角色不足 N/A 亦列） |
+
 ## 本機
 
 ```powershell

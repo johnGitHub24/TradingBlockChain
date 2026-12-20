@@ -54,7 +54,7 @@ try {
   if (log.includes('FAIL')) throw new Error('runner reported FAIL: ' + log);
 
   console.log('ALL_UI_SMOKE_OK');
-  console.log('劇情: ORDER-001=PASS; CHAIN-001=PASS; TRACE-001=PASS');
+  console.log('劇情: ORDER-001=PASS; CHAIN-001=PASS; TRACE-001=PASS; CONC-001～003=PASS; IDEM-001～002=PASS; SEC-001～002=PASS');
 } catch (err) {
   console.error('UI_SMOKE_FAILED:', err.message || err);
   process.exitCode = 1;

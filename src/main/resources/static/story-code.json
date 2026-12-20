@@ -1778,6 +1778,19 @@
         "第一塊接在固定的起始值 GENESIS_HASH 後面。",
         "先鎖再讀鏈尾：修前兩個併發交易會讀到同一個鏈尾、算出同一個 index，撞 block_index 唯一索引回 500（CONC-001～003 抓到）。鎖的是固定一列 chain_write_lock，而不是鏈尾那一列——鎖舊鏈尾擋不住「讀到同一個舊鏈尾」。",
         "這是教學用 Hash Chain：只有一個系統寫入，沒有挖礦、沒有多節點共識。"
+      ],
+      "cases": [
+        {
+          "title": "兩個交易同時追加區塊（目前鏈尾 index＝7）",
+          "headers": ["時間點", "交易 A", "交易 B", "修前（無鏈鎖）", "修後（先 lockChain）"],
+          "rows": [
+            ["t1", "讀鏈尾", "讀鏈尾", "A、B 都讀到 index 7", "A 拿到鎖；B 在 lockChain 排隊"],
+            ["t2", "寫 index 8", "寫 index 8", "B 撞 block_index 唯一索引 → 500，整筆下單／入金回滾", "A 寫 index 8 後 commit"],
+            ["t3", "—", "拿到鎖、讀鏈尾", "—", "B 讀到 index 8，寫 index 9；verify().valid＝true"]
+          ],
+          "emphasis": [1],
+          "note": "CONC-001～003、IDEM-001／002 的併發請求都會追加區塊，這個鎖讓它們依序接在鏈尾；前台 UI Smoke Runner 每個風險案例最後都檢查 /api/blockchain/verify。"
+        }
       ]
     },
     "blockchain.BlockHashCalculator#calculateHash": {
@@ -2059,13 +2072,25 @@
       "code": [
         "@Transactional",
         "public void record(Long actorId, String action, String detail) {",
-        "    auditLogRepository.save(new AuditLog(actorId, action, detail));   // 誰（actorId）做了什麼（action）細節（detail）",
+        "    auditLogRepository.save(new AuditLog(actorId, action, truncate(detail)));   // 誰（actorId）做了什麼（action）細節（detail，超過 512 字截斷）",
         "}"
       ],
       "notes": [
         "每個重要操作都呼叫一次：ACCOUNT_CREATE、DEPOSIT、ORDER_PLACE、ORDER_CANCEL、CHAIN_DEPOSIT、CHAIN_TRANSFER…",
         "和業務在同一個交易裡：操作成功才有稽核紀錄，操作回滾時紀錄也一起回滾。",
-        "這個服務只有新增的方法，沒有更新或刪除。"
+        "這個服務只有新增的方法，沒有更新或刪除。",
+        "detail 對齊 audit_logs.detail 欄寬 512：失敗路徑常把整段例外訊息（含 SQL）塞進來，修前寫稽核時再拋「Value too long」，把原本的 409 蓋成 500（AUDIT-001／CONC-003 抓到）。"
+      ],
+      "cases": [
+        {
+          "title": "detail 長度與寫入結果（AUDIT-001）",
+          "headers": ["detail 長度", "寫入的 detail", "修前", "修後"],
+          "rows": [
+            ["≤ 512 字", "原樣", "寫入成功", "寫入成功"],
+            ["> 512 字（例如轉帳失敗訊息含整句 SQL）", "前 509 字＋「...」", "Value too long → 500，原本的業務錯誤被蓋掉", "寫入成功，呼叫端照常回業務錯誤（如 409）"]
+          ],
+          "emphasis": [1]
+        }
       ]
     },
     "controller.AuthController#login": {
@@ -2598,7 +2623,7 @@
       ],
       "code": [
         "@Override",
-        "public ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {",
+        "public synchronized ChainTransferReceipt transfer(String fromAddress, String toAddress, BigDecimal amount) {   // 讀－檢查－扣款原子化",
         "    requireAddress(fromAddress);",
         "    requireAddress(toAddress);",
         "    requirePositive(amount);",
@@ -2616,7 +2641,22 @@
       "notes": [
         "餘額不足丟 IllegalStateException（對應 HTTP 409），規則模仿 Solidity 合約裡的 require。",
         "Alice 要先「鏈上入金」，她的地址才有餘額可以轉給 Bob；沒入金直接轉會得到 Insufficient balance。",
-        "mock 一律回「已確認」；真鏈上則可能先送出、之後才確認，所以 Service 才分成 markSubmitted 與 markConfirmed 兩個狀態。"
+        "mock 一律回「已確認」；真鏈上則可能先送出、之後才確認，所以 Service 才分成 markSubmitted 與 markConfirmed 兩個狀態。",
+        "synchronized：「讀餘額 → 檢查 → 扣款」必須是一個原子動作（真鏈上由區塊內交易的先後順序保證）；修前併發轉帳可能兩筆都讀到同一個餘額（CONC-003 抓到）。"
+      ],
+      "cases": [
+        {
+          "title": "同一付款方 10 筆轉帳同時送出（CONC-003：鏈上餘額 100，每筆 30）",
+          "headers": ["順序（拿到鎖的先後）", "轉帳前鏈上餘額", "bal ≥ 30？", "結果", "轉帳後鏈上餘額"],
+          "rows": [
+            ["第 1 筆", "100", "是", "200，已確認", "70"],
+            ["第 2 筆", "70", "是", "200，已確認", "40"],
+            ["第 3 筆", "40", "是", "200，已確認", "10"],
+            ["第 4～10 筆", "10", "否", "409 Insufficient balance", "10（不變）"]
+          ],
+          "emphasis": [3],
+          "note": "終態：付款方 10、收款方 90、帳本分錄加總＝鏈上餘額，Hash Chain 仍完整。前台 UI Smoke Runner 的 CONC-003 用 Promise.all 真打 API 驗同一件事。"
+        }
       ]
     },
     "doc:s7-1": {

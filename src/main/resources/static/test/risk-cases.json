@@ -1,0 +1,101 @@
+{
+  "source": "docs/testing.md §風險情境測試",
+  "cases": [
+    {
+      "caseId": "CONC-001",
+      "category": "Concurrency",
+      "verifies": "同一使用者 10 筆買單（各凍結 300）同時打 1000 USDT：恰 3 筆 201、其餘 400；frozen=900、available=100 不為負、balance 不變、分錄加總＝balance、鏈完整",
+      "testClass": "TradingConcurrencyIntegrationTest#concurrentBuys_neverOverFreeze",
+      "runner": "可執行",
+      "bugFixed": "併發下單部分 500（Unique index ON BLOCKS(BLOCK_INDEX)）：appendBlock 先讀鏈尾再寫、無鎖；新增 chain_write_lock 單列＋BlockchainLedgerService#lockChain（鏈鎖 → 錢包）"
+    },
+    {
+      "caseId": "CONC-002",
+      "category": "Concurrency",
+      "verifies": "10 位買方各買 0.3 同時吃 1 張賣 1.0：全部 201；總成交＝1.0 不超賣、賣單 FILLED、3 全成＋1 部分成交；資產守恆、雙式記帳平衡、鏈完整",
+      "testClass": "TradingConcurrencyIntegrationTest#concurrentBuyers_neverOverfillRestingSell",
+      "runner": "可執行（以回應狀態、/api/trades 成交總量、賣方錢包驗證；資產守恆逐帳戶分錄比對只在 Gradle）",
+      "bugFixed": "同 CONC-001（區塊索引碰撞）"
+    },
+    {
+      "caseId": "CONC-003",
+      "category": "Concurrency",
+      "verifies": "同一付款方 10 筆鏈上轉帳（各 30）同時打鏈上餘額 100：恰 3 筆 200、其餘 409；付款方 10／收款方 90、分錄加總＝鏈上餘額、鏈完整",
+      "testClass": "TradingConcurrencyIntegrationTest#concurrentTransfers_neverOverspend",
+      "runner": "可執行（以帳本加總驗證；直接讀 mock 合約餘額只在 Gradle）",
+      "bugFixed": "轉帳失敗回 500（Value too long for column DETAIL）且合約已扣款、DB 回滾：AuditService 截斷 detail；轉帳在鏈鎖內序列化；MockChainGateway transfer／deposit 改 synchronized"
+    },
+    {
+      "caseId": "IDEM-001",
+      "category": "Idempotency",
+      "verifies": "同 key 8 執行緒同時下單：全部 201 同一 orderId；DB 只 1 張單、只凍結一次（單元 IdempotencyServiceTest 成對）",
+      "testClass": "IdempotencyConcurrencyIntegrationTest#concurrentSameKeyOrder_createsSingleOrder",
+      "runner": "可執行",
+      "bugFixed": "「查 key → 做事 → 存 key」三個獨立交易，同 key 併發重複執行；IdempotencyService#execute 同交易先 saveAndFlush 佔 key，撞索引者回放，其餘唯一索引衝突回 409"
+    },
+    {
+      "caseId": "IDEM-002",
+      "category": "Idempotency",
+      "verifies": "同 key 8 執行緒同時入金 500：全部 200 同一結果；balance=500、只 1 筆入金分錄",
+      "testClass": "IdempotencyConcurrencyIntegrationTest#concurrentSameKeyDeposit_creditsOnce",
+      "runner": "可執行",
+      "bugFixed": "同 IDEM-001"
+    },
+    {
+      "caseId": "—",
+      "category": "Kafka",
+      "verifies": "N/A：無 @KafkaListener／事件消費；Outbox 只對外發布（LoggingOutboxPublisher），由 OUTBOX-001 覆蓋",
+      "testClass": "—",
+      "runner": "N/A",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "AUTH-001",
+      "category": "Security",
+      "verifies": "登入取得 Bearer JWT",
+      "testClass": "AuthBolaIntegrationTest#loginJwt",
+      "runner": "僅 Gradle",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "AUTH-002",
+      "category": "Security",
+      "verifies": "BOLA：A 對 B 帳戶入金（Basic 與 JWT）→ 403；本人 200",
+      "testClass": "AuthBolaIntegrationTest#bolaRejectsForeignDeposit",
+      "runner": "僅 Gradle（同類 BOLA 由 Runner SEC-002 覆蓋）",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "TRANSFER-002",
+      "category": "Security",
+      "verifies": "BOLA：冒用他人 fromAccountId 轉帳 → 403",
+      "testClass": "OnChainTransferIntegrationTest#bolaFromAccount",
+      "runner": "僅 Gradle",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "SEC-001",
+      "category": "Security",
+      "verifies": "無憑證／Basic 密碼錯／偽造 Bearer → 401",
+      "testClass": "SecurityBoundaryIntegrationTest#unauthenticated_returns401",
+      "runner": "可執行",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "SEC-002",
+      "category": "Security",
+      "verifies": "BOLA：B 取消 A 的訂單、讀 A 的錢包、讀 A 的帳本 → 403；訂單仍 OPEN",
+      "testClass": "SecurityBoundaryIntegrationTest#foreignResource_returns403",
+      "runner": "可執行",
+      "bugFixed": ""
+    },
+    {
+      "caseId": "—",
+      "category": "Security（角色不足 403）",
+      "verifies": "N/A：只有單一角色 USER，無角色限定端點；越權一律由 AccountOwnershipGuard（BOLA）擋",
+      "testClass": "—",
+      "runner": "N/A",
+      "bugFixed": ""
+    }
+  ]
+}
